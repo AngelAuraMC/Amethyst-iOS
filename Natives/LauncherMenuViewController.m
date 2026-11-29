@@ -7,6 +7,7 @@
 #import "LauncherNewsViewController.h"
 #import "LauncherPreferences.h"
 #import "LauncherPreferencesViewController.h"
+#import "ExperimentalViewController.h"
 #import "LauncherProfilesViewController.h"
 #import "PLProfiles.h"
 #import "UIButton+AFNetworking.h"
@@ -51,6 +52,7 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    amethyst_boot_trace("menu_viewDidLoad_start");
     
     self.isInitialVc = YES;
     
@@ -63,6 +65,7 @@
         [LauncherMenuCustomItem vcClass:LauncherNewsViewController.class],
         [LauncherMenuCustomItem vcClass:LauncherProfilesViewController.class],
         [LauncherMenuCustomItem vcClass:LauncherPreferencesViewController.class],
+        [LauncherMenuCustomItem vcClass:ExperimentalViewController.class],
     ].mutableCopy;
     if (realUIIdiom != UIUserInterfaceIdiomTV) {
         [self.options addObject:(id)[LauncherMenuCustomItem
@@ -135,17 +138,25 @@
     [self tableView:self.tableView didSelectRowAtIndexPath:indexPath];
     self.lastSelectedIndex = 1;
     
-    if (getEntitlementValue(@"get-task-allow")) {
-        [self displayProgress:localize(@"login.jit.checking", nil)];
+    if (getEntitlementValue(@"get-task-allow") || isJITEnabled(false)) {
+        if (self.toolbarItems.count > 1) {
+            [self displayProgress:localize(@"login.jit.checking", nil)];
+        }
         if (isJITEnabled(false)) {
-            [self displayProgress:localize(@"login.jit.enabled", nil)];
+            if (self.toolbarItems.count > 1) {
+                [self displayProgress:localize(@"login.jit.enabled", nil)];
+            }
             [self displayProgress:nil];
+            amethyst_boot_trace("menu_jit_enabled");
         } else if (@available(iOS 17.0, *)) {
             // enabling JIT for 17.0+ is done when we actually launch the game
+            amethyst_boot_trace("menu_jit_deferred_ios17");
         } else {
+            amethyst_boot_trace("menu_jit_altkit");
             [self enableJITWithAltKit];
         }
     } else if (!NSProcessInfo.processInfo.macCatalystApp && !getenv("SIMULATOR_DEVICE_NAME")) {
+        amethyst_boot_trace("menu_jit_unsupported");
         [self displayProgress:localize(@"login.jit.fail", nil)];
         [self displayProgress:nil];
         UIAlertController* alert = [UIAlertController alertControllerWithTitle:localize(@"login.jit.fail.title", nil)
@@ -340,10 +351,26 @@
 }
 
 - (void)displayProgress:(NSString *)status {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self displayProgress:status];
+        });
+        return;
+    }
+    if (!self.toolbarItems || self.toolbarItems.count == 0) {
+        return;
+    }
     if (status == nil) {
-        [(UIActivityIndicatorView *)self.toolbarItems[0].customView stopAnimating];
+        if (self.toolbarItems.count > 0) {
+            UIView *customView = self.toolbarItems[0].customView;
+            if ([customView isKindOfClass:[UIActivityIndicatorView class]]) {
+                [(UIActivityIndicatorView *)customView stopAnimating];
+            }
+        }
     } else {
-        self.toolbarItems[1].title = status;
+        if (self.toolbarItems.count > 1) {
+            self.toolbarItems[1].title = status;
+        }
     }
 }
 

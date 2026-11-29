@@ -35,6 +35,7 @@
 #define GLFW_VISIBLE 0x00020004
 
 #define RENDERER_NAME_GL4ES "libgl4es_114.dylib"
+#define RENDERER_NAME_GL4ES_116 "libgl4es_116.dylib"
 #define RENDERER_NAME_MTL_ANGLE "libtinygl4angle.dylib"
 #define RENDERER_NAME_MOBILEGLUES "libmobileglues.dylib"
 #define RENDERER_NAME_VK_ZINK "libOSMesa.8.dylib"
@@ -88,6 +89,8 @@ BOOL PLPatchMachOPlatformForFile(const char *path);
 UIViewController* currentVC();
 void openLink(UIViewController* sender, NSURL* link);
 void handle_fatal_exit(int code);
+void amethyst_boot_trace(const char *step);
+void amethyst_uninstall_boot_signal_handlers(void);
 
 NSString* localize(NSString* key, NSString* comment);
 NSMutableDictionary* parseJSONFromFile(NSString *path);

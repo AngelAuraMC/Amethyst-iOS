@@ -8,6 +8,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <mach/mach.h>
+#include <os/proc.h>
 
 #include "utils.h"
 
@@ -17,6 +19,7 @@
 #import "MinecraftOptionUtils.h"
 #import "PLLogOutputView.h"
 #import "PLProfiles.h"
+#import "ctxbridges/gl_bridge.h"
 
 #define fm NSFileManager.defaultManager
 
@@ -53,10 +56,114 @@ void init_loadDefaultEnv() {
     setenv("HACK_IGNORE_START_ON_FIRST_THREAD", "1", 1);
 }
 
+static BOOL s_autoSetGl4esMemBudget = NO;
+
+static void init_probeMemoryEnv(void) {
+    const char *existingProfile = getenv("LIBGL_MEM_PROFILE");
+    const char *existingBudget = getenv("AMETHYST_GL4ES_MEM_BUDGET_MB");
+    uint64_t physBytes = NSProcessInfo.processInfo.physicalMemory;
+    uint64_t physMB = physBytes >> 20;
+    size_t availBytes = os_proc_available_memory();
+    uint64_t availMB = (uint64_t)(availBytes >> 20);
+    BOOL hasMemorystatus = getEntitlementValue(@"com.apple.private.memorystatus");
+
+    const char *profile = "high";
+    uint64_t budgetMB = 384;
+    if (physMB <= 2560) {
+        profile = "low";
+        budgetMB = 64;
+    } else if (physMB <= 5120) {
+        profile = "medium";
+        budgetMB = 192;
+    }
+
+    if (availBytes > 0) {
+        if (availMB <= 1280 || (!hasMemorystatus && availMB <= 1536)) {
+            profile = "low";
+            budgetMB = (availMB > 1024) ? 64 : 48;
+        } else if ((availMB <= 2560 && strcmp(profile, "high") == 0) ||
+                   (!hasMemorystatus && strcmp(profile, "low") != 0 && physMB <= 5120 && availMB <= 1920)) {
+            profile = "medium";
+            budgetMB = (!hasMemorystatus && availMB <= 1920) ? 128 : 192;
+        }
+
+        if (!hasMemorystatus) {
+            uint64_t headroomCap = availMB / 10;
+            if (headroomCap < 32) {
+                headroomCap = 32;
+            }
+            if (budgetMB > headroomCap) {
+                budgetMB = headroomCap;
+            }
+        }
+    }
+
+    char budgetBuf[32];
+    snprintf(budgetBuf, sizeof(budgetBuf), "%llu", (unsigned long long)budgetMB);
+    setenv("LIBGL_MEM_PROFILE", profile, 0);
+    s_autoSetGl4esMemBudget = NO;
+    if (!existingProfile && !existingBudget) {
+        if (setenv("AMETHYST_GL4ES_MEM_BUDGET_MB", budgetBuf, 0) == 0) {
+            s_autoSetGl4esMemBudget = YES;
+        }
+    }
+
+    NSLog(@"[JavaLauncher] RAM probe: physical=%llu MB, available=%llu MB, memorystatus=%d -> LIBGL_MEM_PROFILE=%s, AMETHYST_GL4ES_MEM_BUDGET_MB=%s",
+          (unsigned long long)physMB, (unsigned long long)availMB, hasMemorystatus ? 1 : 0,
+          existingProfile ? existingProfile : profile,
+          s_autoSetGl4esMemBudget ? budgetBuf : (existingBudget ? existingBudget : "(unset)"));
+}
+
+void init_applyExperimentalSettings() {
+    // 1. Reset all environment variables owned by Experimental to avoid residue from previous sessions
+    unsetenv("AMETHYST_RENDER_BENCHMARK");
+    unsetenv("AMETHYST_FPS_LOG");
+    unsetenv("LIBGL_LOGSHADERERROR");
+    unsetenv("LIBGL_SILENTSTUB");
+    unsetenv("LIBGL_BATCH");
+    unsetenv("LIBGL_USEVBO");
+    unsetenv("LIBGL_MIPMAP");
+    unsetenv("LIBGL_NOSHADERLOD");
+    unsetenv("LIBGL_SHRINK");
+    unsetenv("LIBGL_NOVAOCACHE");
+    unsetenv("AMETHYST_GL4ES_TEXTURE_TRACE");
+    unsetenv("AMETHYST_GL4ES_SHADER_TRACE");
+    unsetenv("AMETHYST_GL4ES_ERROR_TRACE");
+    unsetenv("AMETHYST_GL4ES_BACKEND_PROBE");
+
+    // 2. Apply Benchmark & FPS log (cadence metrics)
+    if (getPrefBool(@"experimental.benchmark")) {
+        setenv("AMETHYST_RENDER_BENCHMARK", "1", 1);
+        NSLog(@"[Amethyst Experimental] Enabled Render Benchmark");
+    }
+    if (getPrefBool(@"experimental.fps_log")) {
+        setenv("AMETHYST_FPS_LOG", "1", 1);
+        NSLog(@"[Amethyst Experimental] Enabled FPS Log");
+    }
+
+    // Check renderer - only apply GL4ES flags if using GL4ES
+    NSString *renderer = [PLProfiles resolveKeyForCurrentProfile:@"renderer"];
+    BOOL isGL4ES = (!renderer || [renderer isEqualToString:@"auto"] || [renderer containsString:@"gl4es"]);
+
+    if (isGL4ES) {
+        // 3. Shader Error Diagnostics + Bounded Texture, Shader & Error Trace
+        if (getPrefBool(@"experimental.shader_error_log")) {
+            setenv("LIBGL_LOGSHADERERROR", "1", 1);
+            setenv("LIBGL_SILENTSTUB", "0", 1);
+            setenv("AMETHYST_GL4ES_TEXTURE_TRACE", "1", 1);
+            setenv("AMETHYST_GL4ES_SHADER_TRACE", "1", 1);
+            setenv("AMETHYST_GL4ES_ERROR_TRACE", "1", 1);
+            NSLog(@"[Amethyst Experimental] Enabled Shader Error & Stub Diagnostics + GL4ES Texture, Shader & Error Trace");
+        }
+    }
+}
+
 void init_loadCustomEnv() {
     NSString *envvars = getPrefObject(@"java.env_variables");
     if (envvars == nil) return;
     NSLog(@"[JavaLauncher] Reading custom environment variables");
+    BOOL customSetMemProfile = NO;
+    BOOL customSetMemBudget = NO;
     for (NSString *line in [envvars componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet]) {
         if (![line containsString:@"="]) {
             NSLog(@"[JavaLauncher] Warning: skipped empty value custom env variable: %@", line);
@@ -65,8 +172,17 @@ void init_loadCustomEnv() {
         NSRange range = [line rangeOfString:@"="];
         NSString *key = [line substringToIndex:range.location];
         NSString *value = [line substringFromIndex:range.location+range.length];
+        if ([key isEqualToString:@"LIBGL_MEM_PROFILE"]) {
+            customSetMemProfile = YES;
+        } else if ([key isEqualToString:@"AMETHYST_GL4ES_MEM_BUDGET_MB"]) {
+            customSetMemBudget = YES;
+        }
         setenv(key.UTF8String, value.UTF8String, 1);
         NSLog(@"[JavaLauncher] Added custom env variable: %@", line);
+    }
+    if (customSetMemProfile && !customSetMemBudget && s_autoSetGl4esMemBudget) {
+        unsetenv("AMETHYST_GL4ES_MEM_BUDGET_MB");
+        s_autoSetGl4esMemBudget = NO;
     }
 }
 
@@ -101,9 +217,13 @@ void init_loadCustomJvmFlags(int* argc, const char** argv) {
 
 int launchJVM(NSString *username, id launchTarget, int width, int height, int minVersion) {
     NSLog(@"[JavaLauncher] Beginning JVM launch");
+    amethyst_uninstall_boot_signal_handlers();
 
     init_loadDefaultEnv();
+    init_probeMemoryEnv();
+    init_applyExperimentalSettings();
     init_loadCustomEnv();
+    amethyst_refresh_benchmark_state();
 
     DeviceGetJITFlags(YES); // refresh JIT flags right after loading env
     BOOL requiresTXMWorkaround = DeviceHasJITFlags(JIT_FLAG_FORCE_MIRRORED | JIT_FLAG_HAS_TXM);
@@ -353,6 +473,14 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
         for (NSString *arg in launchTarget[@"arguments"][@"jvm_processed"]) {
             margv[++margc] = arg.UTF8String;
         }
+    }
+
+    if (getPrefBool(@"experimental.low_stutter_jvm")) {
+        NSLog(@"[Amethyst Experimental] Applying Low-Stutter G1GC JVM profile flags");
+        margv[++margc] = "-XX:+UseG1GC";
+        margv[++margc] = "-XX:MaxGCPauseMillis=20";
+        margv[++margc] = "-XX:G1ReservePercent=15";
+        margv[++margc] = "-XX:InitiatingHeapOccupancyPercent=45";
     }
 
     init_loadCustomJvmFlags(&margc, (const char **)margv);
