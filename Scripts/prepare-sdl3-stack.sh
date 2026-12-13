@@ -142,7 +142,7 @@ p.write_text(s)
 print("GLFW.java patched")
 PY
 
-make -C "$J" -j"$JOBS" BOOTJDK="$BOOTJDK" > "$WORK/javaapp.log" 2>&1 || { tail -60 "$WORK/javaapp.log"; exit 1; }
+make -C "$J" BOOTJDK="$BOOTJDK" > "$WORK/javaapp.log" 2>&1 || { tail -60 "$WORK/javaapp.log"; exit 1; }
 
 # text2speech + ca.weblite.objc stubs (Minecraft 26.3 touches AppKit through them on "Mac OS X")
 mkdir -p "$WORK/t2s"
