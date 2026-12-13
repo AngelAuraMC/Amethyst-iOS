@@ -1,5 +1,6 @@
 #import "AppDelegate.h"
 #import "SceneDelegate.h"
+#import "LauncherPreferences.h"
 #import "ios_uikit_bridge.h"
 #import "utils.h"
 
@@ -17,6 +18,12 @@ extern dispatch_group_t fatalExitGroup;
     return [[UISceneConfiguration alloc] initWithName:@"Default Configuration" sessionRole:connectingSceneSession.role];
 }
 
+
+#if !TARGET_OS_TV
+- (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window {
+    return getSupportedOrientationMask();
+}
+#endif
 
 - (void)application:(UIApplication *)application didDiscardSceneSessions:(NSSet<UISceneSession *> *)sceneSessions {
     // Called when the user discards a scene session.

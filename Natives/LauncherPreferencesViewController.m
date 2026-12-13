@@ -107,6 +107,17 @@
               @"type": self.typeSwitch,
               @"enableCondition": whenNotInGame
             },
+            @{@"key": @"force_landscape",
+              @"hasDetail": @YES,
+              @"icon": @"rectangle.landscape.rotate",
+              @"type": self.typeSwitch,
+              @"enableCondition": ^BOOL(){
+                  return realUIIdiom != UIUserInterfaceIdiomTV;
+              },
+              @"action": ^(BOOL enabled){
+                  applyForcedLandscapePreference();
+              }
+            },
             @{@"key": @"reset_warnings",
               @"icon": @"exclamationmark.triangle",
               @"type": self.typeButton,

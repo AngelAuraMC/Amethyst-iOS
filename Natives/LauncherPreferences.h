@@ -23,5 +23,8 @@ void setSafeArea(CGSize screenSize, CGRect safeArea);
 
 NSString* getSelectedJavaHome(NSString* defaultJRETag, int minVersion);
 
+UIInterfaceOrientationMask getSupportedOrientationMask(void);
+void applyForcedLandscapePreference(void);
+
 NSArray* getRendererKeys(BOOL containsDefault);
 NSArray* getRendererNames(BOOL containsDefault);

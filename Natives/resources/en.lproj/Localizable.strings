@@ -158,6 +158,8 @@
 "preference.title.appicon-default" = "Familiar Amethyst light";
 "preference.title.appicon-dark" = "Familiar Amethyst dark";
 "preference.title.appicon-development" = "Penciled Development";
+"preference.title.force_landscape" = "Force landscape mode";
+"preference.detail.force_landscape" = "Locks the whole app to landscape orientation. Turn this off to allow portrait again.";
 "preference.title.hidden_sidebar" = "Hide main menu sidebar by default";
 "preference.detail.hidden_sidebar" = "Allows you to hide the sidebar on the main menu by default and when rotating.";
 
@@ -242,6 +244,7 @@
 "preference.manage_runtime.footer.default" = "Minecraft 1.16.5 and older may run with a newer Java version, however compatibility with mods is not guaranteed. External runtimes can be placed in the “java_runtimes” folder. Changing Java version for “Execute .jar” only takes effect if the installer does not expect a newer Java version.";
 "preference.manage_runtime.footer.java8" = "This is the default version for Minecraft 1.16.5 and older.";
 "preference.manage_runtime.footer.java17" = "This is the default version for Minecraft 1.17 and newer.";
+"preference.manage_runtime.footer.java25" = "Required by Minecraft 26.1 and newer.";
 "preference.manage_runtime.header.invalid" = "Invalid runtimes";
 
 "preference.title.java_args" = "JVM Launch arguments";
