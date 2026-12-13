@@ -154,7 +154,13 @@ mkdir -p "$WORK/t2s"
   -C "$WORK/t2s" 'ca/weblite/objc/Client.class' \
   -C "$WORK/t2s" 'ca/weblite/objc/Proxy.class'
 
+# FlameLauncher's IosFsAgent (toRealPath fix in the iOS sandbox) + LWJGL allocator
+mkdir -p "$WORK/flame_cls"
+"$BOOTJDK/javac" -nowarn -cp "$J/build/lwjgl.jar" -d "$WORK/flame_cls" "$ROOT"/Scripts/flame-java/*.java
+printf 'Premain-Class: kr.co.donghyun.flame.IosFsAgent\nCan-Retransform-Classes: true\n' > "$WORK/flame_manifest.txt"
+"$BOOTJDK/jar" cfm "$J/build/flame_bootstrap.jar" "$WORK/flame_manifest.txt" -C "$WORK/flame_cls" .
+
 rm -rf "$ROOT/JavaApp/build341"; mkdir -p "$ROOT/JavaApp/build341"
-cp "$J"/build/lwjgl.jar "$J"/build/launcher.jar "$J"/build/patchjna_agent.jar "$ROOT/JavaApp/build341/"
+cp "$J"/build/lwjgl.jar "$J"/build/launcher.jar "$J"/build/patchjna_agent.jar "$J"/build/flame_bootstrap.jar "$ROOT/JavaApp/build341/"
 ls -l "$ROOT/JavaApp/build341"
 echo "==> done"

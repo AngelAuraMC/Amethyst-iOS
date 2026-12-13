@@ -13,6 +13,7 @@
 #include "utils.h"
 
 #import "sdl_bridge.h"
+extern void flame_alloc_pointers(uint64_t out[6]);
 #import "ios_uikit_bridge.h"
 #import "JavaLauncher.h"
 #import "LauncherPreferences.h"
@@ -225,6 +226,7 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
         setenv("SDL_OPENGL_LIBRARY", glFile.UTF8String, 1);
         setenv("SDL_VIDEO_GL_DRIVER", glFile.UTF8String, 1);
         // Without SDL_SetMainReady() SDL_Init always fails (our entry point is the JVM/JLI).
+        setenv("FLAME_ALLOC_MMAP_MIN", "32768", 0);
         sdl_bridge_prepare([frameworks341 stringByAppendingPathComponent:@"libSDL3.dylib"]);
     }
 
@@ -275,6 +277,18 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     margv[++margc] = "-Dorg.lwjgl.system.allocator=system";
     //margv[++margc] = "-Dorg.lwjgl.util.NoChecks=true";
     margv[++margc] = "-Dlog4j2.formatMsgNoLookups=true";
+    if (useLwjgl34) {
+        margv[++margc] = [NSString stringWithFormat:@"-javaagent:%@/flame_bootstrap.jar", lwjgl34LibsPath].UTF8String;
+        uint64_t fp[6] = {0};
+        flame_alloc_pointers(fp);
+        BOOL fok = YES; for (int i = 0; i < 6; i++) if (!fp[i]) fok = NO;
+        if (fok) {
+            const char *fn[6] = {"malloc","calloc","realloc","free","aligned_alloc","aligned_free"};
+            for (int i = 0; i < 6; i++)
+                margv[++margc] = [NSString stringWithFormat:@"-Dflame.alloc.%s=%llu", fn[i], fp[i]].UTF8String;
+            margv[++margc] = "-Dorg.lwjgl.system.allocator=kr.co.donghyun.flame.FlameAllocator";
+        }
+    }
 
     // Preset OpenGL libname
     const char *glLibName = getenv("RENDERER");
