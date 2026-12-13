@@ -205,6 +205,12 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
         }
     }
 
+    // Minecraft 26.x (Java 25+) uses LWJGL 3.4.x + SDL3 instead of LWJGL 3.3.3 + GLFW.
+    // The 3.4.x jars/natives live in separate folders so older versions keep working.
+    NSString *lwjgl34LibsPath = [NSString stringWithFormat:@"%@/libs341", NSBundle.mainBundle.bundlePath];
+    BOOL useLwjgl34 = !launchJar && minVersion >= 25 && [fm fileExistsAtPath:lwjgl34LibsPath];
+    NSLog(@"[JavaLauncher] LWJGL 3.4 (SDL3) stack: %@", useLwjgl34 ? @"YES" : @"NO");
+
     setenv("JAVA_HOME", javaHome.UTF8String, 1);
     NSLog(@"[JavaLauncher] JAVA_HOME has been set to %@", javaHome);
 
@@ -239,7 +245,11 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     }
     margv[++margc] = "-Xms128M";
     margv[++margc] = [NSString stringWithFormat:@"-Xmx%dM", allocmem].UTF8String;
-    margv[++margc] = [NSString stringWithFormat:@"-Djava.library.path=%@/Frameworks", NSBundle.mainBundle.bundlePath].UTF8String;
+    if (useLwjgl34) {
+        margv[++margc] = [NSString stringWithFormat:@"-Djava.library.path=%@/Frameworks341:%@/Frameworks", NSBundle.mainBundle.bundlePath, NSBundle.mainBundle.bundlePath].UTF8String;
+    } else {
+        margv[++margc] = [NSString stringWithFormat:@"-Djava.library.path=%@/Frameworks", NSBundle.mainBundle.bundlePath].UTF8String;
+    }
     margv[++margc] = [NSString stringWithFormat:@"-Duser.dir=%@", gameDir].UTF8String;
     margv[++margc] = [NSString stringWithFormat:@"-Duser.home=%s", getenv("AME_HOME")].UTF8String;
     margv[++margc] = [NSString stringWithFormat:@"-Duser.timezone=%@", NSTimeZone.localTimeZone.name].UTF8String;
@@ -251,6 +261,11 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
 
     // Preset OpenGL libname
     const char *glLibName = getenv("RENDERER");
+    if (useLwjgl34) {
+        // tinygl4angle does not draw terrain on 26.x; MobileGlues is required.
+        glLibName = RENDERER_NAME_MOBILEGLUES;
+        setenv("RENDERER", RENDERER_NAME_MOBILEGLUES, 1);
+    }
     if (glLibName) {
         if (!strcmp(glLibName, "auto")) {
             // workaround only applies to 1.20.2+
@@ -259,7 +274,7 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
         margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl.libname=%s", glLibName].UTF8String;
     }
 
-    NSString *librariesPath = [NSString stringWithFormat:@"%@/libs", NSBundle.mainBundle.bundlePath];
+    NSString *librariesPath = useLwjgl34 ? lwjgl34LibsPath : [NSString stringWithFormat:@"%@/libs", NSBundle.mainBundle.bundlePath];
     margv[++margc] = [NSString stringWithFormat:@"-javaagent:%@/patchjna_agent.jar=", librariesPath].UTF8String;
     if(getPrefBool(@"general.cosmetica")) {
         margv[++margc] = [NSString stringWithFormat:@"-javaagent:%@/arc_dns_injector.jar=23.95.137.176", librariesPath].UTF8String;

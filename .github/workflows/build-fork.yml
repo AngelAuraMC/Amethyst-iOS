@@ -14,7 +14,7 @@ jobs:
   build:
     name: Build IPA
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,7 +37,14 @@ jobs:
           java-version: '8'
 
       - name: Install tools
-        run: brew install ldid make cmake
+        run: brew install ldid make cmake ninja automake libtool
+
+      - name: Build LWJGL 3.4.3 + SDL3 stack (Minecraft 26.x)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export BOOTJDK="$JAVA_HOME/bin"
+          ./Scripts/prepare-sdl3-stack.sh
 
       - name: Build IPA and TIPA
         run: |
