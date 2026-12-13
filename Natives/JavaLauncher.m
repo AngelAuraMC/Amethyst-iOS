@@ -210,6 +210,10 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     NSString *lwjgl34LibsPath = [NSString stringWithFormat:@"%@/libs341", NSBundle.mainBundle.bundlePath];
     BOOL useLwjgl34 = !launchJar && minVersion >= 25 && [fm fileExistsAtPath:lwjgl34LibsPath];
     NSLog(@"[JavaLauncher] LWJGL 3.4 (SDL3) stack: %@", useLwjgl34 ? @"YES" : @"NO");
+    if (useLwjgl34) {
+        // Surface SDL's own diagnostics (SDL_Init failures are otherwise silent on iOS).
+        setenv("SDL_LOGGING", "*=verbose", 0);
+    }
 
     setenv("JAVA_HOME", javaHome.UTF8String, 1);
     NSLog(@"[JavaLauncher] JAVA_HOME has been set to %@", javaHome);
