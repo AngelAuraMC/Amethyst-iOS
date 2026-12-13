@@ -2,6 +2,7 @@
 #import <GameController/GameController.h>
 #import <objc/runtime.h>
 
+#import "sdl_bridge.h"
 #import "authenticator/BaseAuthenticator.h"
 #import "customcontrols/ControlButton.h"
 #import "customcontrols/ControlDrawer.h"
@@ -72,6 +73,8 @@ static GameSurfaceView* pojavWindow;
 - (void)viewDidLoad
 {
     [super viewDidLoad];
+    // Minecraft 26.3+ (SDL3) creates its own window; this timer pulls it into our surface.
+    [NSTimer scheduledTimerWithTimeInterval:0.2 target:self selector:@selector(sdlPoll) userInfo:nil repeats:YES];
     isControlModifiable = NO;
     self.isMacCatalystApp = NSProcessInfo.processInfo.isMacCatalystApp;
     // Load MetalHUD library
@@ -405,6 +408,53 @@ static GameSurfaceView* pojavWindow;
         } else if (hidden) {
             button.hidden = hidden;
         }
+    }
+}
+
+#pragma mark - SDL3 (Minecraft 26.3+)
+
+/// SDL's uikit backend creates a UIWindow and makes it key, covering our controls. Move its root
+/// view under our surface (touches stay with us) and hide the SDL window. SDL re-attaches its
+/// Metal view when the renderer starts, so this runs repeatedly. Adapted from FlameLauncher-iOS.
+- (BOOL)adoptSDLWindow {
+    UIWindow *host = self.view.window;
+    if (!host || !self.surfaceView) return NO;
+    UIWindow *sdlWindow = nil;
+    for (UIWindow *w in host.windowScene.windows) {
+        if (w != host && [NSStringFromClass(w.rootViewController.class) isEqualToString:@"SDL_uikitviewcontroller"]) {
+            sdlWindow = w;
+            break;
+        }
+    }
+    UIView *content = sdlWindow.rootViewController.view;
+    if (!content) return NO;
+
+    if (content.superview != self.surfaceView) {
+        content.frame = self.surfaceView.bounds;
+        content.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        content.userInteractionEnabled = NO;
+        [self.surfaceView insertSubview:content atIndex:0];
+    }
+    if (!sdlWindow.hidden) {
+        sdlWindow.hidden = YES;
+        [host makeKeyWindow];
+    }
+    return YES;
+}
+
+- (void)sdlPoll {
+    if (!sdl_bridge_active()) return;
+    sdl_bridge_suppressAutoKeyboard();
+    [self adoptSDLWindow];
+
+    // 26.3 grabs the mouse through SDL, not GLFW; mirror that into our grab state.
+    int grab = sdl_bridge_isGrabbing();
+    if (grab >= 0 && (grab == 1) != (isGrabbing == JNI_TRUE)) {
+        isGrabbing = grab ? JNI_TRUE : JNI_FALSE;
+        if (grab) {
+            [MinecraftOptionUtils.sharedInstance updateMCGuiScale];
+        }
+        [self updateGrabState];
     }
 }
 

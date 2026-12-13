@@ -12,6 +12,7 @@
 
 #include "utils.h"
 
+#import "sdl_bridge.h"
 #import "ios_uikit_bridge.h"
 #import "JavaLauncher.h"
 #import "LauncherPreferences.h"
@@ -210,9 +211,21 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     NSString *lwjgl34LibsPath = [NSString stringWithFormat:@"%@/libs341", NSBundle.mainBundle.bundlePath];
     BOOL useLwjgl34 = !launchJar && minVersion >= 25 && [fm fileExistsAtPath:lwjgl34LibsPath];
     NSLog(@"[JavaLauncher] LWJGL 3.4 (SDL3) stack: %@", useLwjgl34 ? @"YES" : @"NO");
+    NSString *frameworks341 = [NSString stringWithFormat:@"%@/Frameworks341", NSBundle.mainBundle.bundlePath];
     if (useLwjgl34) {
         // Surface SDL's own diagnostics (SDL_Init failures are otherwise silent on iOS).
         setenv("SDL_LOGGING", "*=verbose", 0);
+        setenv("AME_SDL_STACK", "1", 1);
+        // SDL creates the game window itself; keep it landscape like the rest of the app.
+        setenv("SDL_ORIENTATIONS", "LandscapeLeft LandscapeRight", 1);
+        // 26.3 focuses text fields on its own; do not let SDL pop the keyboard up each time.
+        setenv("SDL_ENABLE_SCREEN_KEYBOARD", "0", 1);
+        // SDL must open the *same* GL file LWJGL opened (compared as a string by the game).
+        NSString *glFile = [frameworks341 stringByAppendingPathComponent:@RENDERER_NAME_MOBILEGLUES];
+        setenv("SDL_OPENGL_LIBRARY", glFile.UTF8String, 1);
+        setenv("SDL_VIDEO_GL_DRIVER", glFile.UTF8String, 1);
+        // Without SDL_SetMainReady() SDL_Init always fails (our entry point is the JVM/JLI).
+        sdl_bridge_prepare([frameworks341 stringByAppendingPathComponent:@"libSDL3.dylib"]);
     }
 
     setenv("JAVA_HOME", javaHome.UTF8String, 1);
@@ -275,7 +288,18 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
             // workaround only applies to 1.20.2+
             glLibName = RENDERER_NAME_MTL_ANGLE;
         }
-        margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl.libname=%s", glLibName].UTF8String;
+        if (useLwjgl34) {
+            // Absolute paths: Minecraft 26.x resolves LWJGL natives from its own extract dir,
+            // and hands LWJGL's GL path to SDL, which compares it as a string.
+            NSString *glFile = [frameworks341 stringByAppendingPathComponent:@(glLibName)];
+            margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl.libname=%@", glFile].UTF8String;
+            margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengles.libname=%@", glFile].UTF8String;
+            margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.sdl.libname=%@/libSDL3.dylib", frameworks341].UTF8String;
+            margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.spvc.libname=%@/libspirv-cross.dylib", frameworks341].UTF8String;
+            margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.shaderc.libname=%@/libshaderc.dylib", frameworks341].UTF8String;
+        } else {
+            margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl.libname=%s", glLibName].UTF8String;
+        }
     }
 
     NSString *librariesPath = useLwjgl34 ? lwjgl34LibsPath : [NSString stringWithFormat:@"%@/libs", NSBundle.mainBundle.bundlePath];
