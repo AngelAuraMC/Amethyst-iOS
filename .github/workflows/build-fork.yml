@@ -1,0 +1,59 @@
+name: Fork build (IPA)
+
+# Builds Amethyst on a GitHub-hosted macOS runner, so it works on forks
+# (the upstream workflows need self-hosted runners).
+on:
+  push:
+    branches: [main, java25-landscape]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build IPA
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 8 (boot JDK for JavaApp)
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '8'
+
+      - name: Install tools
+        run: brew install ldid make cmake
+
+      - name: Build IPA and TIPA
+        run: |
+          export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
+          BOOT="$JAVA_HOME/bin"
+          make -j"$(sysctl -n hw.ncpu)" dsym package PLATFORM=2 SLIMMED=1 BOOTJDK="$BOOT"
+          make -j"$(sysctl -n hw.ncpu)" dsym package PLATFORM=2 SLIMMED=1 TROLLSTORE_JIT_ENT=1 BOOTJDK="$BOOT"
+
+      - name: Upload IPA (sideload)
+        uses: actions/upload-artifact@v4
+        with:
+          name: amethyst-ios-ipa
+          path: artifacts/org.angelauramc.amethyst-*-ios.ipa
+
+      - name: Upload slimmed IPA (no bundled Java)
+        uses: actions/upload-artifact@v4
+        with:
+          name: amethyst-ios-slimmed-ipa
+          path: artifacts/org.angelauramc.amethyst.slimmed-*-ios.ipa
+
+      - name: Upload TIPA (TrollStore)
+        uses: actions/upload-artifact@v4
+        with:
+          name: amethyst-ios-trollstore-tipa
+          path: artifacts/org.angelauramc.amethyst-*-ios-trollstore.tipa
+
+      - name: Upload dSYM
+        uses: actions/upload-artifact@v4
+        with:
+          name: AngelAuraAmethyst.dSYM
+          path: artifacts/AngelAuraAmethyst.dSYM
