@@ -58,7 +58,23 @@ fi
 echo "==> spirv-cross / shaderc / MobileGlues (patched for iOS)"
 (cd "$FLAME" && ./Scripts/build-spirv-cross.sh)
 (cd "$FLAME" && ./Scripts/build-shaderc.sh ios)
-(cd "$FLAME" && ./Scripts/build-mobileglues.sh)
+
+# MobileGlues: FlameLauncher's patch set (patches/mobileglues.patch) applies to MobileGlues as of
+# 2026-09-22; current main has drifted. Pin that commit and apply the full diff.
+MG_SHA="${MG_SHA:-97558a69157b033b890958b1e49258c5b51a80c6}"
+echo "==> MobileGlues @ $MG_SHA"
+git clone -q --no-checkout https://github.com/MobileGL-Dev/MobileGlues.git "$WORK/mg"
+git -C "$WORK/mg" fetch -q --depth 1 origin "$MG_SHA"
+git -C "$WORK/mg" checkout -q FETCH_HEAD
+git -C "$WORK/mg" submodule update --init --recursive --depth 1 -q
+git -C "$WORK/mg" apply "$FLAME/patches/mobileglues.patch"
+MGSRC="$WORK/mg/MobileGlues-cpp"
+cmake -S "$MGSRC" -B "$MGSRC/build-ios" -G Ninja \
+  -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DMACOS=ON -DCMAKE_BUILD_TYPE=Release >/dev/null
+cmake --build "$MGSRC/build-ios" -j"$JOBS" >/dev/null
+[ -f "$MGSRC/build-ios/libmobileglues.dylib" ] || { echo "MobileGlues build failed"; exit 1; }
+cp "$MGSRC/build-ios/libmobileglues.dylib" "$FLAME/Runtime/Frameworks/libmobileglues.dylib"
 
 DEST="$ROOT/Natives/resources/Frameworks341"
 rm -rf "$DEST"; mkdir -p "$DEST"
