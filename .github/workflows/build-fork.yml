@@ -7,6 +7,9 @@ on:
     branches: [main, java25-landscape]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Build IPA
@@ -66,3 +69,21 @@ jobs:
         with:
           name: AngelAuraAmethyst.dSYM
           path: artifacts/AngelAuraAmethyst.dSYM
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Amethyst (Java 25 + landscape) - latest build
+          body: |
+            Automatic build of commit ${{ github.sha }}.
+            - `org.angelauramc.amethyst-*.ipa`: sideload (includes Java runtimes)
+            - `org.angelauramc.amethyst.slimmed-*.ipa`: without bundled Java
+            - `*-trollstore.tipa`: TrollStore
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          fail_on_unmatched_files: false
+          files: |
+            artifacts/org.angelauramc.amethyst-*-ios.ipa
+            artifacts/org.angelauramc.amethyst.slimmed-*-ios.ipa
+            artifacts/org.angelauramc.amethyst-*-ios-trollstore.tipa
