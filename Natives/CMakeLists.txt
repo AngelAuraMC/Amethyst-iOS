@@ -175,6 +175,8 @@ add_executable(AngelAuraAmethyst
   flame_alloc.c
   FPSOverlay.m
   ModrinthBrowserViewController.m
+  JITBuiltIn.m
+  JITPairing.m
   sdl_bridge.m
   input_bridge_v3.m
   ios_uikit_bridge.m
@@ -207,6 +209,17 @@ target_link_libraries(AngelAuraAmethyst
   "-framework WebKit"
   "-weak_framework SafariServices"
 )
+# On-device pairing (iOS 27) needs the Rust library built by `make rppairing`; without it the app still builds.
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/build/libhusk_rppairing.a")
+  target_compile_definitions(AngelAuraAmethyst PRIVATE AME_BUILTIN_JIT=1)
+  target_include_directories(AngelAuraAmethyst PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../JITHelper/rppairing-ios")
+  target_link_libraries(AngelAuraAmethyst PUBLIC
+    "${CMAKE_CURRENT_LIST_DIR}/build/libhusk_rppairing.a"
+    "-framework Security"
+    "-framework SystemConfiguration"
+    "-lresolv"
+    "-liconv")
+endif()
 set_target_properties(AngelAuraAmethyst PROPERTIES
   MACOSX_BUNDLE TRUE
   MACOSX_FRAMEWORK_IDENTIFIER org.cmake.ExecutableTarget

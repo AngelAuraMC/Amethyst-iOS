@@ -39,6 +39,9 @@ jobs:
       - name: Install tools
         run: brew install ldid make cmake ninja automake libtool
 
+      - name: Rust target (on-device pairing for the built-in JIT)
+        run: rustup target add aarch64-apple-ios
+
       - name: Build LWJGL 3.4.3 + SDL3 stack (Minecraft 26.x)
         env:
           GH_TOKEN: ${{ github.token }}

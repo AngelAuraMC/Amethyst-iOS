@@ -6,6 +6,7 @@
 #import "DownloadProgressViewController.h"
 #import "JavaGUIViewController.h"
 #import "LauncherMenuViewController.h"
+#import "JITBuiltIn.h"
 #import "LauncherNavigationController.h"
 #import "LauncherPreferences.h"
 #import "MinecraftResourceDownloadTask.h"
@@ -422,6 +423,8 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     });
 }
 
+static BOOL builtinJITFailed;
+
 - (void)invokeAfterJITEnabled:(void(^)(void))handler {
     localVersionList = remoteVersionList = nil;
     BOOL hasTrollStoreJIT = getEntitlementValue(@"jb.pmap_cs.custom_trust");
@@ -439,6 +442,23 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         NSLog(@"Debug option skipped waiting for JIT. Java might not work.");
         handler();
         return;
+    } else if (getPrefBool(@"general.builtin_jit") && !isLiveContainer) {
+        NSString *reason = [JITBuiltIn unavailableReason];
+        if (reason) {
+            showDialog(localize(@"Error", nil), reason);
+            return;
+        }
+        // Same universal script StikDebug gets, run by the built-in helper (StikJIT).
+        BOOL txm = DeviceHasJITFlags(JIT_FLAG_FORCE_MIRRORED | JIT_FLAG_HAS_TXM);
+        NSString *script = [NSString stringWithContentsOfFile:[NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"UniversalJIT26.js"] encoding:NSUTF8StringEncoding error:nil] ?: @"";
+        builtinJITFailed = NO;
+        [JITBuiltIn enableJITWithScript:script forceScript:txm started:nil completion:^(BOOL ok, NSString *message) {
+            NSLog(@"[JITBuiltIn] finished ok=%d: %@", ok, message);
+            if (!ok) {
+                builtinJITFailed = YES;
+                showDialog(localize(@"Error", nil), message);
+            }
+        }];
     } else if (@available(iOS 17.4, *)) {
         NSString *scriptDataString = @"";
         if(DeviceHasJITFlags(JIT_FLAG_FORCE_MIRRORED | JIT_FLAG_HAS_TXM)) {
@@ -465,11 +485,16 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     [self presentViewController:alert animated:YES completion:nil];
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        while (!isJITEnabled(false)) {
+        while (!isJITEnabled(false) && !builtinJITFailed) {
             // Perform check for every 200ms
             usleep(1000*200);
         }
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (builtinJITFailed && !isJITEnabled(false)) {
+                [alert dismissViewControllerAnimated:YES completion:nil];
+                [self setInteractionEnabled:YES forDownloading:NO];
+                return;
+            }
             [alert dismissViewControllerAnimated:YES completion:handler];
         });
     });

@@ -338,3 +338,12 @@
 
 "preference.title.debug_fps" = "Debug: FPS overlay";
 "preference.detail.debug_fps" = "Shows FPS, average, 1% low, 0.1% low and frame time on top of the game.";
+
+"preference.title.builtin_jit" = "Built-in JIT (no StikDebug)";
+"preference.detail.builtin_jit" = "Enables JIT with a helper inside this app (StikJIT), using the StikDebug universal script. Needs iOS 17.4+, a pairing file, LocalDevVPN connected and an install with get-task-allow. Off = use StikDebug / TrollStore as before.";
+"preference.title.builtin_jit_pair" = "Pair this device (iOS 27)";
+"preference.detail.builtin_jit_pair" = "iOS 27 only: pairs this device with itself through Settings > Privacy & Security > Developer Mode, no computer needed.";
+"preference.title.builtin_jit_import" = "Import pairing file";
+"preference.detail.builtin_jit_import" = "Import a pairing file made on a computer (iloader, idevice_pair, Impactor...). It is stored in Documents/StikJIT/pairingFile.plist.";
+"preference.title.builtin_jit_check" = "Check built-in JIT";
+"preference.detail.builtin_jit_check" = "Checks that LocalDevVPN is reachable and prepares the Developer Disk Image. Run it once before launching the game.";

@@ -1,9 +1,12 @@
 #import <Foundation/Foundation.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #import "DBNumberedSlider.h"
 #import "HostManagerBridge.h"
 #import "LauncherNavigationController.h"
 #import "LauncherMenuViewController.h"
+#import "JITBuiltIn.h"
+#import "JITPairing.h"
 #import "LauncherPreferences.h"
 #import "LauncherPreferencesViewController.h"
 #import "LauncherPrefContCfgViewController.h"
@@ -14,11 +17,72 @@
 #import "ios_uikit_bridge.h"
 #import "utils.h"
 
-@interface LauncherPreferencesViewController()
+@interface LauncherPreferencesViewController()<UIDocumentPickerDelegate>
 @property(nonatomic) NSArray<NSString*> *rendererKeys, *rendererList;
 @end
 
 @implementation LauncherPreferencesViewController
+
+#pragma mark - Built-in JIT
+
+- (void)startOnDevicePairing {
+    JITPairing *pairing = JITPairing.shared;
+    [pairing start];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:localize(@"preference.title.builtin_jit_pair", nil)
+        message:@"Open Settings > Privacy & Security > Developer Mode, wait for \"Amethyst\" to appear under the pairing devices, tap it and enter the code shown here. Keep this screen open or return to it afterwards."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:localize(@"Cancel", nil) style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
+        [JITPairing.shared cancel];
+    }]];
+    __block id token = [NSNotificationCenter.defaultCenter addObserverForName:JITPairingDidChangeNotification object:pairing queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+        JITPairing *p = JITPairing.shared;
+        switch (p.phase) {
+            case JITPairingPhasePIN:
+                alert.message = [NSString stringWithFormat:@"Enter this code on your device:\n\n%@", p.pin];
+                break;
+            case JITPairingPhasePaired:
+                [NSNotificationCenter.defaultCenter removeObserver:token];
+                [self dismissViewControllerAnimated:YES completion:^{
+                    showDialog(localize(@"preference.title.builtin_jit_pair", nil), @"Paired. You can now turn on built-in JIT.");
+                }];
+                break;
+            case JITPairingPhaseFailed:
+                [NSNotificationCenter.defaultCenter removeObserver:token];
+                [self dismissViewControllerAnimated:YES completion:^{
+                    showDialog(localize(@"Error", nil), p.message ?: @"Pairing failed.");
+                }];
+                break;
+            case JITPairingPhaseIdle:
+                [NSNotificationCenter.defaultCenter removeObserver:token];
+                break;
+            default: break;
+        }
+    }];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSData *data = [NSData dataWithContentsOfURL:urls.firstObject];
+    NSError *error;
+    if (data.length && [JITBuiltIn storePairingData:data error:&error]) {
+        showDialog(localize(@"preference.title.builtin_jit_import", nil), @"Pairing file imported.");
+    } else {
+        showDialog(localize(@"Error", nil), error.localizedDescription ?: @"Could not read that file.");
+    }
+}
+
+- (void)checkBuiltInJIT {
+    NSString *reason = [JITBuiltIn unavailableReason];
+    if (reason) { showDialog(localize(@"Error", nil), reason); return; }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:localize(@"preference.title.builtin_jit_check", nil)
+        message:@"Checking LocalDevVPN and the Developer Disk Image…" preferredStyle:UIAlertControllerStyleAlert];
+    [self presentViewController:alert animated:YES completion:nil];
+    [JITBuiltIn prepareWithCompletion:^(BOOL ok, NSString *message) {
+        [alert dismissViewControllerAnimated:YES completion:^{
+            showDialog(ok ? localize(@"preference.title.builtin_jit_check", nil) : localize(@"Error", nil), message);
+        }];
+    }];
+}
 
 - (id)init {
     self = [super init];
@@ -122,6 +186,43 @@
               @"hasDetail": @YES,
               @"icon": @"speedometer",
               @"type": self.typeSwitch
+            },
+            @{@"key": @"builtin_jit",
+              @"hasDetail": @YES,
+              @"icon": @"bolt.badge.checkmark",
+              @"type": self.typeSwitch,
+              @"enableCondition": whenNotInGame
+            },
+            @{@"key": @"builtin_jit_pair",
+              @"hasDetail": @YES,
+              @"icon": @"link.badge.plus",
+              @"type": self.typeButton,
+              @"enableCondition": ^BOOL(){
+                  return whenNotInGame() && JITPairing.isSupported;
+              },
+              @"action": ^void(){
+                  [self startOnDevicePairing];
+              }
+            },
+            @{@"key": @"builtin_jit_import",
+              @"hasDetail": @YES,
+              @"icon": @"square.and.arrow.down",
+              @"type": self.typeButton,
+              @"enableCondition": whenNotInGame,
+              @"action": ^void(){
+                  UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
+                  picker.delegate = self;
+                  [self presentViewController:picker animated:YES completion:nil];
+              }
+            },
+            @{@"key": @"builtin_jit_check",
+              @"hasDetail": @YES,
+              @"icon": @"checkmark.seal",
+              @"type": self.typeButton,
+              @"enableCondition": whenNotInGame,
+              @"action": ^void(){
+                  [self checkBuiltInJIT];
+              }
             },
             @{@"key": @"reset_warnings",
               @"icon": @"exclamationmark.triangle",
