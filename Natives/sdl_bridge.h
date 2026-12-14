@@ -18,3 +18,5 @@ BOOL sdl_bridge_sendCursorPos(char event, CGFloat x, CGFloat y);
 BOOL sdl_bridge_sendScroll(CGFloat dx, CGFloat dy);
 /// 1 = mouse grabbed, 0 = not, -1 = no SDL game window yet.
 int sdl_bridge_isGrabbing(void);
+/// Re-announce window focus to the game after the app comes back from the background / inactive.
+void sdl_bridge_resume(void);

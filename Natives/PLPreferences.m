@@ -76,6 +76,7 @@
             @"game_directory": @"default",
             @"hidden_sidebar": @(realUIIdiom == UIUserInterfaceIdiomPhone),
             @"force_landscape": @NO,
+            @"debug_fps": @NO,
             @"appicon": @"AppIcon-Light"
         };
         [defaults[@"general"] addEntriesFromDictionary:general];

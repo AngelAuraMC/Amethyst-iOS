@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 
 #import "sdl_bridge.h"
+#import "FPSOverlay.h"
 #import "authenticator/BaseAuthenticator.h"
 #import "customcontrols/ControlButton.h"
 #import "customcontrols/ControlDrawer.h"
@@ -76,6 +77,9 @@ static GameSurfaceView* pojavWindow;
     [super viewDidLoad];
     // Minecraft 26.3+ (SDL3) creates its own window; this timer pulls it into our surface.
     [NSTimer scheduledTimerWithTimeInterval:0.2 target:self selector:@selector(sdlPoll) userInfo:nil repeats:YES];
+    // Coming back from the app switcher / home-bar swipe / control center: restore input.
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appBecameActive) name:UIApplicationDidBecomeActiveNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appBecameActive) name:UIApplicationWillEnterForegroundNotification object:nil];
     isControlModifiable = NO;
     self.isMacCatalystApp = NSProcessInfo.processInfo.isMacCatalystApp;
     // Load MetalHUD library
@@ -119,6 +123,9 @@ static GameSurfaceView* pojavWindow;
 
     [self performSelector:@selector(initCategory_Navigation)];
     
+    if (getPrefBool(@"general.debug_fps")) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [FPSOverlay startInView:self.view]; });
+    }
     self.surfaceView = [[GameSurfaceView alloc] initWithFrame:self.view.frame];
     self.surfaceView.layer.contentsScale = screenScale * resolutionScale;
     self.surfaceView.layer.magnificationFilter = self.surfaceView.layer.minificationFilter = kCAFilterNearest;
@@ -441,6 +448,25 @@ static GameSurfaceView* pojavWindow;
         [host makeKeyWindow];
     }
     return YES;
+}
+
+- (void)appBecameActive {
+    // Touches that UIKit cancelled while we were inactive must not leave the game thinking a finger is down.
+    self.primaryTouch = nil;
+    self.hotbarTouch = nil;
+    if (self.view.window) [self.view.window makeKeyWindow];
+    if (sdl_bridge_active()) {
+        [self adoptSDLWindow];
+        sdl_bridge_resume();
+        // The SDL layer may need a moment to re-attach; repeat once.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self adoptSDLWindow];
+            sdl_bridge_resume();
+        });
+    }
+    // Re-send the surface size so the game's viewport/cursor mapping is valid again.
+    CallbackBridge_nativeSendScreenSize(windowWidth, windowHeight);
+    [self updateGrabState];
 }
 
 - (void)sdlPoll {

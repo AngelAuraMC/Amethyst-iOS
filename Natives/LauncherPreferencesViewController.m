@@ -118,6 +118,11 @@
                   applyForcedLandscapePreference();
               }
             },
+            @{@"key": @"debug_fps",
+              @"hasDetail": @YES,
+              @"icon": @"speedometer",
+              @"type": self.typeSwitch
+            },
             @{@"key": @"reset_warnings",
               @"icon": @"exclamationmark.triangle",
               @"type": self.typeButton,

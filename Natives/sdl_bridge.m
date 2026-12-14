@@ -67,11 +67,13 @@ typedef union {
              uint8_t button; bool down; uint8_t clicks, padding; float x, y; } button;
     struct { uint32_t type, reserved; uint64_t timestamp; uint32_t windowID, which;
              float x, y; int32_t direction; float mouse_x, mouse_y; int32_t integer_x, integer_y; } wheel;
+    struct { uint32_t type, reserved; uint64_t timestamp; uint32_t windowID; int32_t data1, data2; } window;
     uint8_t padding[128];
 } SDLBridgeEvent;
 
 enum {
     SB_KEY_DOWN = 0x300, SB_KEY_UP = 0x301, SB_TEXT_INPUT = 0x303,
+    SB_WINDOW_SHOWN = 0x202, SB_WINDOW_RESTORED = 0x20B, SB_WINDOW_MOUSE_ENTER = 0x20C, SB_WINDOW_FOCUS_GAINED = 0x20E,
     SB_MOUSE_MOTION = 0x400, SB_BUTTON_DOWN = 0x401, SB_BUTTON_UP = 0x402, SB_MOUSE_WHEEL = 0x403,
 };
 
@@ -262,4 +264,29 @@ int sdl_bridge_isGrabbing(void) {
     void *w = sdl_window();
     if (!w || !sdl.GetWindowRelativeMouseMode) return -1;
     return sdl.GetWindowRelativeMouseMode(w) ? 1 : 0;
+}
+
+/// After the app was inactive/backgrounded SDL reports the window as unfocused and the game ignores
+/// input until it sees focus again. Replay "shown / restored / focus / mouse enter" and release
+/// anything that may be stuck down because UIKit cancelled our touches.
+void sdl_bridge_resume(void) {
+    void *w = sdl_window();
+    if (!w) return;
+    uint32_t id = sdl.GetWindowID(w);
+    static const uint32_t types[4] = { SB_WINDOW_SHOWN, SB_WINDOW_RESTORED, SB_WINDOW_FOCUS_GAINED, SB_WINDOW_MOUSE_ENTER };
+    for (int i = 0; i < 4; i++) {
+        SDLBridgeEvent e = {0};
+        e.window.type = types[i];
+        e.window.windowID = id;
+        sdl.PushEvent(&e);
+    }
+    static const uint8_t buttons[3] = { 1, 2, 3 };
+    for (int i = 0; i < 3; i++) {
+        SDLBridgeEvent e = {0};
+        e.button.type = SB_BUTTON_UP;
+        e.button.windowID = id;
+        e.button.button = buttons[i];
+        e.button.down = false;
+        sdl.PushEvent(&e);
+    }
 }
