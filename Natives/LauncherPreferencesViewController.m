@@ -37,24 +37,28 @@
     __block id token = [NSNotificationCenter.defaultCenter addObserverForName:JITPairingDidChangeNotification object:pairing queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
         JITPairing *p = JITPairing.shared;
         switch (p.phase) {
-            case JITPairingPhasePIN:
+            case JITPairingPhasePIN: {
                 alert.message = [NSString stringWithFormat:@"Enter this code on your device:\n\n%@", p.pin];
                 break;
-            case JITPairingPhasePaired:
+            }
+            case JITPairingPhasePaired: {
                 [NSNotificationCenter.defaultCenter removeObserver:token];
                 [self dismissViewControllerAnimated:YES completion:^{
                     showDialog(localize(@"preference.title.builtin_jit_pair", nil), @"Paired. You can now turn on built-in JIT.");
                 }];
                 break;
-            case JITPairingPhaseFailed:
+            }
+            case JITPairingPhaseFailed: {
                 [NSNotificationCenter.defaultCenter removeObserver:token];
                 [self dismissViewControllerAnimated:YES completion:^{
                     showDialog(localize(@"Error", nil), p.message ?: @"Pairing failed.");
                 }];
                 break;
-            case JITPairingPhaseIdle:
+            }
+            case JITPairingPhaseIdle: {
                 [NSNotificationCenter.defaultCenter removeObserver:token];
                 break;
+            }
             default: break;
         }
     }];
