@@ -56,7 +56,8 @@
                 }.mutableCopy,
                 @"8": @"internal",
                 @"17": @"internal",
-                @"21": @"internal"
+                @"21": @"internal",
+                @"25": @"internal"
             }.mutableCopy,
             @"java_args": @"",
             @"env_variables": @"",
@@ -74,6 +75,9 @@
         NSDictionary *general = @{
             @"game_directory": @"default",
             @"hidden_sidebar": @(realUIIdiom == UIUserInterfaceIdiomPhone),
+            @"force_landscape": @NO,
+            @"debug_fps": @NO,
+            @"builtin_jit": @NO,
             @"appicon": @"AppIcon-Light"
         };
         [defaults[@"general"] addEntriesFromDictionary:general];
@@ -178,6 +182,20 @@
             id value = defaults[section][key];
             NSDebugLog(@"[PLPreferences] Set default vaule: %@: %@", key, value);
             pref[section][key] = value;
+        }
+    }
+
+    // Existing preferences predate newer bundled runtimes (e.g. Java 25 for Minecraft 26.x),
+    // so register any internal runtime that ships in the app but is missing from java_homes.
+    NSMutableDictionary *javaHomes = pref[@"java"][@"java_homes"];
+    if ([javaHomes isKindOfClass:NSMutableDictionary.class]) {
+        for (NSString *ver in @[@"21", @"25"]) {
+            if (javaHomes[ver]) continue;
+            NSString *internalDir = [NSString stringWithFormat:@"%@/java_runtimes/java-%@-openjdk", NSBundle.mainBundle.bundlePath, ver];
+            if ([NSFileManager.defaultManager fileExistsAtPath:internalDir]) {
+                NSLog(@"[PLPreferences] Registering bundled Java %@ runtime", ver);
+                javaHomes[ver] = @"internal";
+            }
         }
     }
     return pref;

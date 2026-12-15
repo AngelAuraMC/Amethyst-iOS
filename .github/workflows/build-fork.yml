@@ -1,0 +1,99 @@
+name: Fork build (IPA)
+
+# Builds Amethyst on a GitHub-hosted macOS runner, so it works on forks
+# (the upstream workflows need self-hosted runners).
+on:
+  push:
+    branches: [main, java25-landscape]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build IPA
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select newest Xcode (project uses iOS 26 SDK APIs)
+        run: |
+          XC=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then echo "No Xcode 26+ on this runner"; ls /Applications | grep -i xcode; exit 1; fi
+          echo "Using $XC"
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Set up JDK 8 (boot JDK for JavaApp)
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '8'
+
+      - name: Install tools
+        run: brew install ldid make cmake ninja automake libtool
+
+      - name: Rust target (on-device pairing for the built-in JIT)
+        run: rustup target add aarch64-apple-ios
+
+      - name: Build LWJGL 3.4.3 + SDL3 stack (Minecraft 26.x)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export BOOTJDK="$JAVA_HOME/bin"
+          ./Scripts/prepare-sdl3-stack.sh
+
+      - name: Build IPA and TIPA
+        run: |
+          export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
+          BOOT="$JAVA_HOME/bin"
+          make -j"$(sysctl -n hw.ncpu)" dsym package PLATFORM=2 SLIMMED=1 BOOTJDK="$BOOT"
+          make -j"$(sysctl -n hw.ncpu)" dsym package PLATFORM=2 SLIMMED=1 TROLLSTORE_JIT_ENT=1 BOOTJDK="$BOOT"
+
+      - name: Upload IPA (sideload)
+        uses: actions/upload-artifact@v4
+        with:
+          name: amethyst-ios-ipa
+          path: artifacts/org.angelauramc.amethyst-*-ios.ipa
+
+      - name: Upload slimmed IPA (no bundled Java)
+        uses: actions/upload-artifact@v4
+        with:
+          name: amethyst-ios-slimmed-ipa
+          path: artifacts/org.angelauramc.amethyst.slimmed-*-ios.ipa
+
+      - name: Upload TIPA (TrollStore)
+        uses: actions/upload-artifact@v4
+        with:
+          name: amethyst-ios-trollstore-tipa
+          path: artifacts/org.angelauramc.amethyst-*-ios-trollstore.tipa
+
+      - name: Upload dSYM
+        uses: actions/upload-artifact@v4
+        with:
+          name: AngelAuraAmethyst.dSYM
+          path: artifacts/AngelAuraAmethyst.dSYM
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Amethyst (Java 25 + landscape) - latest build
+          body: |
+            Automatic build of commit ${{ github.sha }}.
+            - `org.angelauramc.amethyst-*.ipa`: sideload (includes Java runtimes)
+            - `org.angelauramc.amethyst.slimmed-*.ipa`: without bundled Java
+            - `*-trollstore.tipa`: TrollStore
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          fail_on_unmatched_files: false
+          files: |
+            artifacts/org.angelauramc.amethyst-*-ios.ipa
+            artifacts/org.angelauramc.amethyst.slimmed-*-ios.ipa
+            artifacts/org.angelauramc.amethyst-*-ios-trollstore.tipa

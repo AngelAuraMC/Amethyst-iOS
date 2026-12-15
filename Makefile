@@ -256,7 +256,7 @@ check:
 		$(info $(shell printf "%-20s" "$(v)") = $(value $(v)))) \
 	)
 
-native: dep_mg
+native: dep_mg rppairing
 	echo '[Amethyst v$(VERSION)] native - start'
 	mkdir -p $(WORKINGDIR)
 	cd $(WORKINGDIR) && cmake \
@@ -267,7 +267,7 @@ native: dep_mg
 		-DCMAKE_OSX_SYSROOT="$(SDKPATH)" \
 		-DCMAKE_OSX_ARCHITECTURES=arm64 \
 		-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
-		-DCMAKE_C_FLAGS="-arch arm64" \
+		-DCMAKE_C_FLAGS="-arch arm64 -Wno-error=implicit-function-declaration -Wno-error=int-conversion" \
 		-DCONFIG_BRANCH="$(BRANCH)" \
 		-DCONFIG_COMMIT="$(COMMIT)" \
 		-DCONFIG_RELEASE=$(RELEASE) \
@@ -305,6 +305,41 @@ jre: native
 	cp $(WORKINGDIR)/libawt_xawt.dylib $(OUTPUTDIR)/java_runtimes/java-25-openjdk/lib
 	echo '[Amethyst v$(VERSION)] jre - end'
 
+# On-device pairing library for the built-in JIT (needs cargo + the aarch64-apple-ios target; skipped when missing)
+rppairing:
+	echo '[Amethyst v$(VERSION)] rppairing - start'
+	mkdir -p $(WORKINGDIR)
+	if command -v cargo >/dev/null 2>&1; then \
+		rustup target add aarch64-apple-ios >/dev/null 2>&1 || true; \
+		cd $(SOURCEDIR)/JITHelper/rppairing-ios && \
+		IPHONEOS_DEPLOYMENT_TARGET=14.0 cargo build --release --locked --target aarch64-apple-ios && \
+		cp target/aarch64-apple-ios/release/libhusk_rppairing.a $(WORKINGDIR)/libhusk_rppairing.a || exit 1; \
+	else \
+		echo 'cargo not found: building without on-device pairing'; \
+	fi
+	echo '[Amethyst v$(VERSION)] rppairing - end'
+
+# Built-in JIT helper app extension (StikJIT runs in its own process because a process cannot debug itself)
+jithelper:
+	echo '[Amethyst v$(VERSION)] jithelper - start'
+	rm -rf $(WORKINGDIR)/AmethystJITHelper.appex
+	mkdir -p $(WORKINGDIR)/AmethystJITHelper.appex
+	if command -v swiftc >/dev/null 2>&1 && [ '$(DETECTPLAT)' = 'Darwin' ]; then \
+		xcrun swiftc -sdk '$(SDKPATH)' -target arm64-apple-ios17.4 -O -parse-as-library -application-extension \
+			-module-name AmethystJITHelper \
+			-F $(SOURCEDIR)/JITHelper/Frameworks/StikJIT.xcframework/ios-arm64 -framework StikJIT \
+			-Xlinker -e -Xlinker _NSExtensionMain \
+			-Xlinker -rpath -Xlinker @executable_path/../../Frameworks \
+			-Xlinker -rpath -Xlinker @executable_path/Frameworks \
+			$(SOURCEDIR)/JITHelper/AmethystJITHelper.swift $(SOURCEDIR)/JITHelper/JITMessages.swift \
+			-o $(WORKINGDIR)/AmethystJITHelper.appex/AmethystJITHelper || exit 1; \
+		cp $(SOURCEDIR)/JITHelper/Info.plist $(WORKINGDIR)/AmethystJITHelper.appex/Info.plist; \
+	else \
+		echo 'swiftc not available: skipping the built-in JIT helper'; \
+		rm -rf $(WORKINGDIR)/AmethystJITHelper.appex; \
+	fi
+	echo '[Amethyst v$(VERSION)] jithelper - end'
+
 dep_mg:
 	echo '[Amethyst v$(VERSION)] dep_mg - start'
 	mkdir -p $(WORKINGDIR)/mobileglues
@@ -316,7 +351,7 @@ dep_mg:
 		-DCMAKE_OSX_SYSROOT="$(SDKPATH)" \
 		-DCMAKE_OSX_ARCHITECTURES=arm64 \
 		-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
-		-DCMAKE_C_FLAGS="-arch arm64" \
+		-DCMAKE_C_FLAGS="-arch arm64 -Wno-error=implicit-function-declaration -Wno-error=int-conversion" \
 		$(SOURCEDIR)/Natives/external/MobileGlues/src/main/cpp/
 
 	cmake --build $(WORKINGDIR)/mobileglues --config RelWithDebInfo -j$(JOBS) --target mobileglues
@@ -339,7 +374,7 @@ assets:
 	fi
 	echo '[Amethyst v$(VERSION)] assets - end'
 
-payload: native dep_mg java jre assets
+payload: native dep_mg java jre assets jithelper
 	echo '[Amethyst v$(VERSION)] payload - start'
 	$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/libs)
 	$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/libs_caciocavallo)
@@ -351,6 +386,20 @@ payload: native dep_mg java jre assets
 	cp $(SOURCEDIR)/JavaApp/build/*.jar $(WORKINGDIR)/AngelAuraAmethyst.app/libs/ || exit 1
 	cp -R $(SOURCEDIR)/JavaApp/libs/caciocavallo/* $(WORKINGDIR)/AngelAuraAmethyst.app/libs_caciocavallo || exit 1
 	cp -R $(SOURCEDIR)/JavaApp/libs/caciocavallo17/* $(WORKINGDIR)/AngelAuraAmethyst.app/libs_caciocavallo17 || exit 1
+	if [ -d '$(SOURCEDIR)/JavaApp/build341' ]; then \
+		$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/libs341); \
+		cp $(SOURCEDIR)/JavaApp/build341/*.jar $(WORKINGDIR)/AngelAuraAmethyst.app/libs341/ || exit 1; \
+		cp -R $(SOURCEDIR)/JavaApp/libs/others/* $(WORKINGDIR)/AngelAuraAmethyst.app/libs341/ || exit 1; \
+	fi
+	if [ -d '$(WORKINGDIR)/AmethystJITHelper.appex' ]; then \
+		mkdir -p $(WORKINGDIR)/AngelAuraAmethyst.app/PlugIns; \
+		rm -rf $(WORKINGDIR)/AngelAuraAmethyst.app/PlugIns/AmethystJITHelper.appex; \
+		cp -R $(WORKINGDIR)/AmethystJITHelper.appex $(WORKINGDIR)/AngelAuraAmethyst.app/PlugIns/ || exit 1; \
+		rm -rf $(WORKINGDIR)/AngelAuraAmethyst.app/Frameworks/StikJIT.framework; \
+		cp -R $(SOURCEDIR)/JITHelper/Frameworks/StikJIT.xcframework/ios-arm64/StikJIT.framework $(WORKINGDIR)/AngelAuraAmethyst.app/Frameworks/ || exit 1; \
+		ldid -S $(WORKINGDIR)/AngelAuraAmethyst.app/Frameworks/StikJIT.framework/StikJIT; \
+		ldid -S $(WORKINGDIR)/AngelAuraAmethyst.app/PlugIns/AmethystJITHelper.appex/AmethystJITHelper; \
+	fi
 	$(call METHOD_DIRCHECK,$(OUTPUTDIR)/Payload)
 	cp -R $(WORKINGDIR)/AngelAuraAmethyst.app $(OUTPUTDIR)/Payload
 	if [ '$(SLIMMED_ONLY)' != '1' ]; then \

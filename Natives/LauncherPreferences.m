@@ -105,6 +105,9 @@ NSString* getSelectedJavaHome(NSString* defaultJRETag, int minVersion) {
     if (minVersion > selectedVer.intValue) {
         NSArray *sortedVersions = [pref.allKeys valueForKeyPath:@"self.integerValue"];
         sortedVersions = [sortedVersions sortedArrayUsingSelector:@selector(compare:)];
+        // Forget the default tag's too-old runtime, otherwise a missing newer runtime
+        // (e.g. Java 25 for Minecraft 26.x) would silently fall back to it.
+        selectedVer = nil;
         for (NSNumber *version in sortedVersions) {
             if (version.intValue >= minVersion) {
                 selectedVer = version.stringValue;
@@ -130,6 +133,45 @@ NSString* getSelectedJavaHome(NSString* defaultJRETag, int minVersion) {
         NSLog(@"Error: selected runtime for %@ does not exist: %@", defaultJRETag, selectedDir);
         return nil;
     }
+}
+
+#pragma mark Orientation
+
+UIInterfaceOrientationMask getSupportedOrientationMask(void) {
+#if TARGET_OS_TV
+    return 0;
+#else
+    if (getPrefBool(@"general.force_landscape")) {
+        return UIInterfaceOrientationMaskLandscape;
+    }
+    return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ?
+        UIInterfaceOrientationMaskAll : UIInterfaceOrientationMaskAllButUpsideDown;
+#endif
+}
+
+void applyForcedLandscapePreference(void) {
+#if !TARGET_OS_TV
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            UIWindowScene *windowScene = (UIWindowScene *)scene;
+            for (UIWindow *window in windowScene.windows) {
+                if (@available(iOS 16.0, *)) {
+                    [window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+                } else {
+                    [UIViewController attemptRotationToDeviceOrientation];
+                }
+            }
+            if (@available(iOS 16.0, *)) {
+                UIWindowSceneGeometryPreferencesIOS *geometry = [[UIWindowSceneGeometryPreferencesIOS alloc]
+                    initWithInterfaceOrientations:getSupportedOrientationMask()];
+                [windowScene requestGeometryUpdateWithPreferences:geometry errorHandler:^(NSError *error) {
+                    NSLog(@"[Orientation] Geometry update failed: %@", error.localizedDescription);
+                }];
+            }
+        }
+    });
+#endif
 }
 
 #pragma mark Renderer

@@ -13,6 +13,7 @@ on:
 jobs:
   build:
     name: Development build
+    if: github.repository == 'AngelAuraMC/Amethyst-iOS' # self-hosted runner; forks use build-fork.yml
     strategy:
       matrix:
         include:
