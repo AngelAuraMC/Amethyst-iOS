@@ -2,5 +2,7 @@
 
 @interface LauncherProfilesViewController : UITableViewController
 
++ (void)browseModsFrom:(UIViewController *)presenter;
+
 @end
 

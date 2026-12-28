@@ -28,7 +28,7 @@
             @"allow_microphone": @NO
         }.mutableCopy,
         @"control": @{
-            @"default_ctrl": @"default.json",
+            @"default_ctrl": @"pocket.json",
             @"control_safe_area": UIApplication.sharedApplication ? NSStringFromUIEdgeInsets(getDefaultSafeArea()) : @"",
             @"default_gamepad_ctrl": @"default.json",
             @"controller_type": @"xbox",

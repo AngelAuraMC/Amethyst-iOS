@@ -223,7 +223,90 @@ BOOL convertLayoutIfNecessary(NSMutableDictionary* dict) {
     return YES;
 }
 
+// Touch layout modelled on Bedrock/Pocket Edition. Placing (tap) and breaking
+// (hold) are the built-in touch gestures, so there are no mouse buttons here.
+static NSMutableDictionary* pocketButton(NSString *name, int key, NSString *x, NSString *y, CGFloat width, CGFloat height, BOOL isToggle, BOOL inGame, BOOL inMenu) {
+    NSMutableDictionary *button = createDefaultControlButton(name, (int[]){key,0,0,0},
+        x, y, width, height, isToggle, NO, inGame, inMenu, 1.5);
+    button[@"cornerRadius"] = @(35);
+    button[@"bgColor"] = @(0x66000000);
+    button[@"strokeColor"] = @((int)0x80FFFFFF);
+    return button;
+}
+
+static void generateAndSavePocketControl() {
+    NSString *path = [NSString stringWithFormat:@"%s/controlmap/pocket.json", getenv("AME_HOME")];
+    if ([NSFileManager.defaultManager fileExistsAtPath:path]) {
+        return;
+    }
+
+    // Sizes were drawn for a 390pt tall landscape screen, scale them to this one
+    CGSize screen = UIScreen.mainScreen.bounds.size;
+    CGFloat fit = MIN(MAX(MIN(screen.width, screen.height) / 390.0, 0.8), 1.5);
+
+    NSString *right = @"${screen_width} - ${width}";
+    NSString *bottom = @"${screen_height} - ${height}";
+
+    NSArray *buttons = @[
+        // Right thumb: jump, with sneak and sprint around it
+        pocketButton(@"▲", GLFW_KEY_SPACE,
+            [right stringByAppendingString:@" - 0.04 * ${screen_width}"],
+            [bottom stringByAppendingString:@" - 0.16 * ${screen_height}"],
+            68 * fit, 68 * fit, NO, YES, NO),
+        pocketButton(@"▼", GLFW_KEY_LEFT_SHIFT,
+            [right stringByAppendingString:@" - 0.14 * ${screen_width}"],
+            [bottom stringByAppendingString:@" - 0.05 * ${screen_height}"],
+            56 * fit, 56 * fit, YES, YES, NO),
+        pocketButton(@"»", GLFW_KEY_LEFT_CONTROL,
+            [right stringByAppendingString:@" - 0.04 * ${screen_width}"],
+            [bottom stringByAppendingString:@" - 0.42 * ${screen_height}"],
+            48 * fit, 48 * fit, YES, YES, NO),
+        // Inventory sits just right of the hotbar
+        pocketButton(@"•••", GLFW_KEY_E,
+            @"0.76 * ${screen_width}", bottom, 46 * fit, 40 * fit, NO, YES, NO),
+        // Top row
+        pocketButton(@"Chat", GLFW_KEY_T,
+            @"0.5 * ${screen_width} - ${width} - ${margin}", @"0", 56 * fit, 34 * fit, NO, YES, NO),
+        pocketButton(@"II", GLFW_KEY_ESCAPE,
+            @"0.5 * ${screen_width} + ${margin}", @"0", 46 * fit, 34 * fit, NO, YES, YES),
+        pocketButton(@"\u2328\uFE0E", SPECIALBTN_KEYBOARD, right, @"0", 56 * fit, 34 * fit, NO, YES, YES),
+        pocketButton(@"Menu", SPECIALBTN_MENU,
+            [right stringByAppendingString:@" - ${width} - ${margin}"], @"0", 56 * fit, 34 * fit, NO, YES, YES),
+        pocketButton(@"View", GLFW_KEY_F5, @"0", @"0", 50 * fit, 34 * fit, NO, YES, NO),
+        pocketButton(@"Mouse", SPECIALBTN_VIRTUALMOUSE, @"0", @"0", 56 * fit, 34 * fit, NO, NO, YES),
+    ];
+
+    NSMutableDictionary *joystick = createDefaultControlButton(@"button",
+        (int[]){0,0,0,0},
+        @"0.04 * ${screen_width}",
+        @"0.95 * ${screen_height} - ${height}",
+        140 * fit, 140 * fit, NO, NO, YES, NO, 1.5
+    );
+    joystick[@"absolute"] = @NO;
+    joystick[@"forwardLock"] = @YES;
+    joystick[@"strokeColor"] = @((int)0x80FFFFFF);
+
+    NSDictionary *layout = @{
+        @"version": @(8),
+        @"scaledAt": @(100),
+        @"mControlDataList": buttons,
+        @"mDrawerDataList": @[],
+        @"mJoystickDataList": @[joystick]
+    };
+    NSData *data = [NSJSONSerialization dataWithJSONObject:layout options:NSJSONWritingPrettyPrinted error:nil];
+    if (![data writeToFile:path atomically:YES]) {
+        return;
+    }
+
+    // First launch with this layout: switch over anyone still on the old default.
+    // The old file is kept and can be picked again in the control settings.
+    if ([getPrefObject(@"control.default_ctrl") isEqualToString:@"default.json"]) {
+        setPrefObject(@"control.default_ctrl", @"pocket.json");
+    }
+}
+
 void generateAndSaveDefaultControl() {
+    generateAndSavePocketControl();
     NSString *defaultPath = [NSString stringWithFormat:@"%s/controlmap/default.json", getenv("AME_HOME")];
     if ([NSFileManager.defaultManager fileExistsAtPath:defaultPath]) {
         return;

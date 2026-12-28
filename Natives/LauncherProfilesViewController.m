@@ -122,6 +122,10 @@ typedef NS_ENUM(NSUInteger, LauncherProfilesTableSection) {
 }
 
 - (void)actionBrowseMods {
+    [LauncherProfilesViewController browseModsFrom:self];
+}
+
++ (void)browseModsFrom:(UIViewController *)presenter {
     NSDictionary *profile = PLProfiles.current.selectedProfile;
     NSString *versionId = profile[@"lastVersionId"];
     NSString *jsonPath = [NSString stringWithFormat:@"%1$s/versions/%2$@/%2$@.json", getenv("GAME_DIR"), versionId];
@@ -141,7 +145,7 @@ typedef NS_ENUM(NSUInteger, LauncherProfilesTableSection) {
     vc.target = target;
     vc.profileName = profile[@"name"];
     vc.modsPath = [gameDir stringByAppendingPathComponent:@"mods"];
-    [self presentNavigatedViewController:vc];
+    [presenter presentViewController:[[UINavigationController alloc] initWithRootViewController:vc] animated:YES completion:nil];
 }
 
 - (void)actionEditProfile:(NSDictionary *)profile {

@@ -11,4 +11,9 @@ NSMutableArray<NSDictionary *> *localVersionList, *remoteVersionList;
 - (void)fetchLocalVersionList;
 - (void)setInteractionEnabled:(BOOL)enable forDownloading:(BOOL)downloading;
 
+// Used by the home screen, which has its own Launch button
+@property(nonatomic, readonly) BOOL isBusy;
+- (void)selectProfileNamed:(NSString *)name;
+- (void)launchSelectedProfileFrom:(UIButton *)sender;
+
 @end

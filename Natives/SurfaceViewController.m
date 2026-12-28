@@ -686,6 +686,11 @@ static GameSurfaceView* pojavWindow;
         CallbackBridge_nativeSendScroll(-value, -value);
     };
 
+    // iOS 27 reports a virtual mouse on a plain touchscreen, which would hide
+    // every button, so a mouse alone no longer hides them there
+    if (@available(iOS 27.0, *)) {
+        return;
+    }
     if (getPrefBool(@"control.hardware_hide")) {
         self.ctrlView.hidden = YES;
     }

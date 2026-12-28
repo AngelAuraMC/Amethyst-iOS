@@ -5,6 +5,7 @@
 #import "CustomControlsViewController.h"
 #import "DownloadProgressViewController.h"
 #import "JavaGUIViewController.h"
+#import "LauncherHomeViewController.h"
 #import "LauncherMenuViewController.h"
 #import "LauncherNavigationController.h"
 #import "LauncherPreferences.h"
@@ -36,6 +37,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 @property(nonatomic) UIButton* buttonInstall;
 @property(nonatomic) UIBarButtonItem* buttonInstallItem;
 @property(nonatomic) int profileSelectedAt;
+@property(nonatomic) BOOL isBusy;
 
 @end
 
@@ -280,6 +282,28 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         self.buttonInstallItem.enabled = enabled;
     }
     UIApplication.sharedApplication.idleTimerDisabled = !enabled;
+
+    // The home screen hides the toolbar, show it while there is progress to report
+    self.isBusy = !enabled;
+    if ([self.topViewController isKindOfClass:LauncherHomeViewController.class]) {
+        [self setToolbarHidden:enabled animated:YES];
+    }
+}
+
+- (void)selectProfileNamed:(NSString *)name {
+    NSUInteger row = [PLProfiles.current.profiles.allKeys indexOfObject:name];
+    if (row == NSNotFound) return;
+    [self.versionPickerView selectRow:row inComponent:0 animated:NO];
+    [self pickerView:self.versionPickerView didSelectRow:row inComponent:0];
+    PLProfiles.current.selectedProfileName = name;
+}
+
+- (void)launchSelectedProfileFrom:(UIButton *)sender {
+    // Same button state as the toolbar: disabled while the version list loads
+    BOOL ready = self.buttonInstall ? self.buttonInstall.enabled : self.buttonInstallItem.enabled;
+    if (self.task || ready) {
+        [self performInstallOrShowDetails:sender];
+    }
 }
 
 - (void)launchMinecraft:(UIButton *)sender {
