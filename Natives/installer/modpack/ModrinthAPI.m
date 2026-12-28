@@ -89,7 +89,7 @@
     // Identify the installed jars by their hash, so they are not downloaded twice
     NSMutableArray<NSString *> *hashes = [NSMutableArray new];
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:modsPath error:nil]) {
-        if (![name.lowercaseString hasSuffix:@".jar"]) continue;
+        if (![name.lowercaseString hasSuffix:@".jar"] && ![name.lowercaseString hasSuffix:@".jar.disabled"]) continue;
         NSData *data = [NSData dataWithContentsOfFile:[modsPath stringByAppendingPathComponent:name]];
         if (!data) continue;
         unsigned char digest[CC_SHA1_DIGEST_LENGTH];
@@ -213,6 +213,77 @@
             base64EncodedStringWithOptions:0]]
     }.mutableCopy;
     PLProfiles.current.selectedProfileName = indexDict[@"name"];
+}
+
+- (NSDictionary *)planUpdatesForTarget:(NSDictionary *)target modsPath:(NSString *)modsPath errorString:(NSString **)errorString {
+    NSMutableDictionary<NSString *, NSString *> *pathByHash = [NSMutableDictionary new];
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:modsPath error:nil]) {
+        if (![name.lowercaseString hasSuffix:@".jar"]) continue;
+        NSString *path = [modsPath stringByAppendingPathComponent:name];
+        NSData *data = [NSData dataWithContentsOfFile:path];
+        if (!data) continue;
+        unsigned char digest[CC_SHA1_DIGEST_LENGTH];
+        CC_SHA1(data.bytes, (CC_LONG)data.length, digest);
+        NSMutableString *hash = [NSMutableString new];
+        for (int i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) {
+            [hash appendFormat:@"%02x", digest[i]];
+        }
+        pathByHash[hash] = path;
+    }
+    if (pathByHash.count == 0) {
+        *errorString = @"There are no mods to update.";
+        return nil;
+    }
+
+    NSDictionary *installed = [self postEndpoint:@"version_files" body:@{@"hashes": pathByHash.allKeys, @"algorithm": @"sha1"}];
+    if (!installed) {
+        *errorString = [NSString stringWithFormat:@"Could not check the installed mods: %@", self.lastError.localizedDescription];
+        return nil;
+    }
+
+    NSData *loaderData = [NSJSONSerialization dataWithJSONObject:[ModResolver apiLoadersForTarget:target] options:0 error:nil];
+    NSData *versionData = [NSJSONSerialization dataWithJSONObject:@[target[@"mcVersion"]] options:0 error:nil];
+    NSDictionary *params = @{
+        @"loaders": [[NSString alloc] initWithData:loaderData encoding:NSUTF8StringEncoding],
+        @"game_versions": [[NSString alloc] initWithData:versionData encoding:NSUTF8StringEncoding],
+        @"include_changelog": @"false"
+    };
+
+    NSMutableArray *downloads = [NSMutableArray new];
+    NSUInteger failed = 0;
+    for (NSString *hash in installed) {
+        NSDictionary *current = installed[hash];
+        NSArray *versions = [self getEndpoint:[NSString stringWithFormat:@"project/%@/version", current[@"project_id"]] params:params];
+        if (!versions) {
+            failed++;
+            continue;
+        }
+        NSDictionary *best = [ModResolver bestVersionIn:versions target:target];
+        // Never go back to an older build
+        if (!best || [best[@"date_published"] compare:current[@"date_published"]] != NSOrderedDescending) continue;
+        NSDictionary *file = [ModResolver jarFileOfVersion:best];
+        NSString *sha1 = file[@"hashes"][@"sha1"], *url = file[@"url"], *path = pathByHash[hash];
+        if (!sha1 || !url || !path || pathByHash[sha1]) continue;
+        [downloads addObject:@{
+            @"title": [NSString stringWithFormat:@"%@ \u2192 %@", path.lastPathComponent, best[@"version_number"]],
+            @"filename": [file[@"filename"] lastPathComponent],
+            @"url": url,
+            @"sha1": sha1,
+            @"size": file[@"size"] ?: @0,
+            @"replaces": path
+        }];
+    }
+
+    if (failed && downloads.count == 0) {
+        *errorString = @"Could not check for updates on Modrinth. Try again.";
+        return nil;
+    }
+    if (failed) {
+        *errorString = [NSString stringWithFormat:@"%lu mods could not be checked.", (unsigned long)failed];
+    } else if (downloads.count == 0) {
+        *errorString = @"Everything is up to date.";
+    }
+    return @{@"downloads": downloads};
 }
 
 @end

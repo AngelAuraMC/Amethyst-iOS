@@ -18,6 +18,11 @@ typedef id (^ModResolverFetch)(NSString *endpoint, NSDictionary *params);
 
 + (NSString *)displayNameForLoader:(NSString *)loader;
 
+// Newest compatible version with a jar, releases preferred
++ (NSDictionary *)bestVersionIn:(NSArray *)versions target:(NSDictionary *)target;
+
++ (NSDictionary *)jarFileOfVersion:(NSDictionary *)version;
+
 // Resolves a project and its required dependencies, recursively.
 // installed: Modrinth version objects of the jars already in the mods folder.
 // Returns @{@"downloads": [{title, filename, url, sha1, size}],

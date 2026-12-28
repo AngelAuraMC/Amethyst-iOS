@@ -56,6 +56,11 @@ jobs:
           sudo xcode-select -s "$xcode"
           xcodebuild -version
 
+      - name: Test the crash explanations
+        run: |
+          clang -fobjc-arc -framework Foundation -INatives Natives/CrashAnalyzer.m tests/crash_test.m -o "$RUNNER_TEMP/crash_test"
+          "$RUNNER_TEMP/crash_test"
+
       - name: Build
         env:
           CMAKE_POLICY_VERSION_MINIMUM: '3.5'

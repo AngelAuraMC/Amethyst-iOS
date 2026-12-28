@@ -1,4 +1,6 @@
 #import "AFNetworking.h"
+#import "ControlsViewController.h"
+#import "installer/ModManagerViewController.h"
 #import "LauncherHomeViewController.h"
 #import "LauncherMenuViewController.h"
 #import "LauncherNavigationController.h"
@@ -387,12 +389,16 @@ static UIColor *accentColor(void) {
 
 - (void)actionBrowse {
     if (getenv("DEMO_LOCK")) return;
-    [LauncherProfilesViewController browseModsFrom:self];
+    [ModManagerViewController presentFrom:self];
 }
 
-// Drag, resize, add or remove the on-screen buttons
 - (void)actionControls {
-    [self.navigationController performSelector:@selector(enterCustomControls)];
+    ControlsViewController *vc = [ControlsViewController new];
+    __weak UINavigationController *nav = self.navigationController;
+    vc.editButtons = ^{
+        [nav performSelector:@selector(enterCustomControls)];
+    };
+    [self presentViewController:[[UINavigationController alloc] initWithRootViewController:vc] animated:YES completion:nil];
 }
 
 - (void)actionSettings {

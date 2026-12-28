@@ -234,10 +234,15 @@ static NSMutableDictionary* pocketButton(NSString *name, int key, NSString *x, N
     return button;
 }
 
-static void generateAndSavePocketControl() {
-    NSString *path = [NSString stringWithFormat:@"%s/controlmap/pocket.json", getenv("AME_HOME")];
+NSString* controlPresetFileName(NSString *preset) {
+    return [preset isEqualToString:@"pocket"] ? @"pocket.json" : [NSString stringWithFormat:@"preset_%@.json", preset];
+}
+
+NSString* writeControlPreset(NSString *preset) {
+    NSString *fileName = controlPresetFileName(preset);
+    NSString *path = [NSString stringWithFormat:@"%s/controlmap/%@", getenv("AME_HOME"), fileName];
     if ([NSFileManager.defaultManager fileExistsAtPath:path]) {
-        return;
+        return fileName;
     }
 
     // Sizes were drawn for a 390pt tall landscape screen, scale them to this one
@@ -276,6 +281,33 @@ static void generateAndSavePocketControl() {
         pocketButton(@"Mouse", SPECIALBTN_VIRTUALMOUSE, @"0", @"0", 56 * fit, 34 * fit, NO, NO, YES),
     ];
 
+    NSMutableArray *all = buttons.mutableCopy;
+    if ([preset isEqualToString:@"simple"]) {
+        // Keep jump, sneak, inventory, pause, keyboard, menu and mouse
+        NSArray *keep = @[@(GLFW_KEY_SPACE), @(GLFW_KEY_LEFT_SHIFT), @(GLFW_KEY_E), @(GLFW_KEY_ESCAPE),
+            @(SPECIALBTN_KEYBOARD), @(SPECIALBTN_MENU), @(SPECIALBTN_VIRTUALMOUSE)];
+        [all filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *button, id bindings) {
+            return [keep containsObject:button[@"keycodes"][0]];
+        }]];
+    }
+
+    NSString *actionX = [right stringByAppendingString:@" - 0.15 * ${screen_width}"];
+    NSString *leftX = @"0.04 * ${screen_width}";
+    BOOL building = [preset isEqualToString:@"building"], pvp = [preset isEqualToString:@"pvp"];
+    if (building || pvp) {
+        [all addObject:pocketButton(building ? @"Break" : @"Hit", SPECIALBTN_MOUSEPRI, actionX,
+            [bottom stringByAppendingString:@" - 0.36 * ${screen_height}"], 52 * fit, 52 * fit, NO, YES, NO)];
+        [all addObject:pocketButton(building ? @"Place" : @"Use", SPECIALBTN_MOUSESEC, actionX,
+            [bottom stringByAppendingString:@" - 0.55 * ${screen_height}"], 52 * fit, 52 * fit, NO, YES, NO)];
+    }
+    if (building) {
+        [all addObject:pocketButton(@"Pick", SPECIALBTN_MOUSEMID, leftX, @"0.4 * ${screen_height}", 52 * fit, 36 * fit, NO, YES, NO)];
+    }
+    if (pvp) {
+        [all addObject:pocketButton(@"Drop", GLFW_KEY_Q, leftX, @"0.4 * ${screen_height}", 52 * fit, 36 * fit, NO, YES, NO)];
+        [all addObject:pocketButton(@"Swap", GLFW_KEY_F, leftX, @"0.26 * ${screen_height}", 52 * fit, 36 * fit, NO, YES, NO)];
+    }
+
     NSMutableDictionary *joystick = createDefaultControlButton(@"button",
         (int[]){0,0,0,0},
         @"0.04 * ${screen_width}",
@@ -289,14 +321,21 @@ static void generateAndSavePocketControl() {
     NSDictionary *layout = @{
         @"version": @(8),
         @"scaledAt": @(100),
-        @"mControlDataList": buttons,
+        @"mControlDataList": all,
         @"mDrawerDataList": @[],
         @"mJoystickDataList": @[joystick]
     };
     NSData *data = [NSJSONSerialization dataWithJSONObject:layout options:NSJSONWritingPrettyPrinted error:nil];
-    if (![data writeToFile:path atomically:YES]) {
+    [data writeToFile:path atomically:YES];
+    return fileName;
+}
+
+static void generateAndSavePocketControl() {
+    NSString *path = [NSString stringWithFormat:@"%s/controlmap/pocket.json", getenv("AME_HOME")];
+    if ([NSFileManager.defaultManager fileExistsAtPath:path]) {
         return;
     }
+    writeControlPreset(@"pocket");
 
     // First launch with this layout: switch over anyone still on the old default.
     // The old file is kept and can be picked again in the control settings.

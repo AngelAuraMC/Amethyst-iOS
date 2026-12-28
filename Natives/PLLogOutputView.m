@@ -1,3 +1,5 @@
+#import "CrashAnalyzer.h"
+#import "ios_uikit_bridge.h"
 #import "PLLogOutputView.h"
 #import "SurfaceViewController.h"
 #import "utils.h"
@@ -185,6 +187,12 @@ static PLLogOutputView* current;
         UIBarButtonItem *exitItem = navigationBar.items[0].rightBarButtonItems[0];
         navigationBar.items[0].rightBarButtonItems = nil;
         navigationBar.items[0].rightBarButtonItem = exitItem;
+
+        NSString *reason = [CrashAnalyzer explanationForLog:[NSString stringWithContentsOfFile:
+            [NSString stringWithFormat:@"%s/latestlog.txt", getenv("AME_HOME")] encoding:NSUTF8StringEncoding error:nil]];
+        if (reason) {
+            showDialog(@"Why the game stopped", reason);
+        }
 
         if (canAppendToLog) {
             canAppendToLog = NO;

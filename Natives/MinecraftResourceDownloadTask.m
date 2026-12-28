@@ -326,6 +326,10 @@
         NSString *dest = [modsPath stringByAppendingPathComponent:mod[@"filename"]];
         [fm removeItemAtPath:dest error:nil];
         success = [fm moveItemAtPath:[stagingPath stringByAppendingPathComponent:mod[@"filename"]] toPath:dest error:&error];
+        // An update removes the old jar, only once the new one is in place
+        if (success && mod[@"replaces"] && ![mod[@"replaces"] isEqualToString:dest]) {
+            [fm removeItemAtPath:mod[@"replaces"] error:nil];
+        }
     }
     [fm removeItemAtPath:stagingPath error:nil];
 
