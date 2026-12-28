@@ -14,41 +14,40 @@ static NSString *const kDisabledSuffix = @".disabled";
 @property(nonatomic) NSString *modsPath;
 @property(nonatomic) NSArray<NSString *> *files;
 @property(nonatomic) BOOL busy;
-@property(nonatomic, weak) UIViewController *origin;
 @end
 
 @implementation ModManagerViewController
 
-+ (void)presentFrom:(UIViewController *)presenter {
++ (instancetype)tabController {
+    return [[ModManagerViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+}
+
+// nil target: this version cannot load mods
+- (void)loadProfile {
     NSDictionary *profile = PLProfiles.current.selectedProfile;
     NSString *versionId = profile[@"lastVersionId"];
     NSString *jsonPath = [NSString stringWithFormat:@"%1$s/versions/%2$@/%2$@.json", getenv("GAME_DIR"), versionId];
     NSDictionary *json = parseJSONFromFile(jsonPath);
-    NSDictionary *target = [ModResolver targetForVersionId:versionId versionJSON:json[@"NSErrorObject"] ? nil : json];
-    if (!target) {
-        showDialog(localize(@"Error", nil), [NSString stringWithFormat:localize(@"mod.error.no_loader", nil), profile[@"name"], versionId]);
-        return;
-    }
-
-    ModManagerViewController *vc = [[ModManagerViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    vc.target = target;
-    vc.origin = presenter;
+    self.target = [ModResolver targetForVersionId:versionId versionJSON:json[@"NSErrorObject"] ? nil : json];
     // Must match the game directory used by JavaLauncher
     NSString *gameDir = [NSString stringWithFormat:@"%s/instances/%@/%@",
         getenv("AME_HOME"), getPrefObject(@"general.game_directory"),
         [PLProfiles resolveKeyForCurrentProfile:@"gameDir"]].stringByStandardizingPath;
-    vc.modsPath = [gameDir stringByAppendingPathComponent:@"mods"];
-    [presenter presentViewController:[[UINavigationController alloc] initWithRootViewController:vc] animated:YES completion:nil];
+    self.modsPath = [gameDir stringByAppendingPathComponent:@"mods"];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"Mods";
-    [self showCloseButton];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadFiles) name:@"ModsChanged" object:nil];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
     [self reloadFiles];
 }
 
 - (void)reloadFiles {
+    [self loadProfile];
     NSMutableArray *files = [NSMutableArray new];
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:self.modsPath error:nil]) {
         NSString *lower = name.lowercaseString;
@@ -60,24 +59,16 @@ static NSString *const kDisabledSuffix = @".disabled";
     [self.tableView reloadData];
 }
 
-- (void)showCloseButton {
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(actionClose)];
-}
-
-- (void)actionClose {
-    [self.presentingViewController dismissViewControllerAnimated:YES completion:nil];
-}
-
 - (void)setBusy:(BOOL)busy {
     _busy = busy;
     if (busy) {
         UIActivityIndicatorView *indicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+        indicator.frame = CGRectMake(0, 0, 0, 44);
         [indicator startAnimating];
-        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:indicator];
+        self.tableView.tableHeaderView = indicator;
     } else {
-        [self showCloseButton];
+        self.tableView.tableHeaderView = nil;
     }
-    self.navigationController.modalInPresentation = busy;
     self.tableView.userInteractionEnabled = !busy;
 }
 
@@ -110,7 +101,6 @@ static NSString *const kDisabledSuffix = @".disabled";
     } else {
         [alert addAction:[UIAlertAction actionWithTitle:localize(@"Cancel", nil) style:UIAlertActionStyleCancel handler:nil]];
         [alert addAction:[UIAlertAction actionWithTitle:localize(@"mod.button.install", nil) style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            [self actionClose];
             [NSNotificationCenter.defaultCenter postNotificationName:@"InstallMods" object:self
                 userInfo:@{@"mods": downloads, @"path": self.modsPath}];
         }]];
@@ -158,10 +148,7 @@ static NSString *const kDisabledSuffix = @".disabled";
 }
 
 - (void)actionBrowse {
-    UIViewController *origin = self.origin;
-    [self.presentingViewController dismissViewControllerAnimated:YES completion:^{
-        [LauncherProfilesViewController browseModsFrom:origin];
-    }];
+    [LauncherProfilesViewController browseModsFrom:self];
 }
 
 - (void)switchChanged:(UISwitch *)sender {
@@ -185,10 +172,14 @@ static NSString *const kDisabledSuffix = @".disabled";
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (!self.target) return 0;
     return section == 0 ? 3 : self.files.count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (!self.target) {
+        return section == 0 ? @"This version can't use mods. Pick or create a Fabric version in Versions." : nil;
+    }
     if (section == 0) {
         return [NSString stringWithFormat:@"%@ %@", [ModResolver displayNameForLoader:self.target[@"loader"]], self.target[@"mcVersion"]];
     }

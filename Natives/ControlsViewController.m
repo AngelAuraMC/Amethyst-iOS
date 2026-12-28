@@ -11,11 +11,6 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Controls";
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(actionDone)];
-}
-
-- (void)actionDone {
-    [self.presentingViewController dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (NSArray<NSArray<NSString *> *> *)presets {
@@ -82,8 +77,7 @@
         setPrefObject(@"control.default_ctrl", writeControlPreset(self.presets[indexPath.row][0]));
         [tableView reloadData];
     } else if (indexPath.section == 2) {
-        void (^edit)(void) = self.editButtons;
-        [self.presentingViewController dismissViewControllerAnimated:YES completion:edit];
+        if (self.editButtons) self.editButtons();
     }
 }
 

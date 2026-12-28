@@ -1,6 +1,7 @@
 #import "AFNetworking.h"
 #import "ControlsViewController.h"
 #import "installer/ModManagerViewController.h"
+#import "ObsidiaTheme.h"
 #import "LauncherHomeViewController.h"
 #import "LauncherMenuViewController.h"
 #import "LauncherNavigationController.h"
@@ -9,10 +10,6 @@
 #import "LauncherProfileEditorViewController.h"
 #import "LauncherProfilesViewController.h"
 #import "PLProfiles.h"
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunguarded-availability-new"
-#import "UIImageView+AFNetworking.h"
-#pragma clang diagnostic pop
 #import "installer/modpack/ModResolver.h"
 #import "utils.h"
 
@@ -20,8 +17,26 @@
 static NSString *const kContentHost = @"https://launchercontent.mojang.com";
 static NSDictionary<NSString *, NSString *> *artworkURLs;
 
-static UIColor *accentColor(void) {
-    return [UIColor colorWithRed:47/255.0 green:72/255.0 blue:232/255.0 alpha:1];
+// Pictures are kept on disk so the home screen looks the same offline
+static NSString *artworkCachePath(NSURL *url) {
+    NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+    return [caches stringByAppendingPathComponent:[@"art-" stringByAppendingString:url.lastPathComponent]];
+}
+
+static void showArtwork(UIImageView *view, NSURL *url) {
+    view.accessibilityIdentifier = url.absoluteString;
+    UIImage *saved = url ? [UIImage imageWithContentsOfFile:artworkCachePath(url)] : nil;
+    view.image = saved;
+    if (!url || saved) return;
+    [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        UIImage *image = data ? [UIImage imageWithData:data] : nil;
+        if (!image) return;
+        [data writeToFile:artworkCachePath(url) atomically:YES];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            // The view may want another picture by now
+            if ([view.accessibilityIdentifier isEqualToString:url.absoluteString]) view.image = image;
+        });
+    }] resume];
 }
 
 @interface LauncherHomeViewController ()
@@ -32,6 +47,11 @@ static UIColor *accentColor(void) {
 @property(nonatomic) UIStackView *cardStack;
 @property(nonatomic) UIScrollView *cardScroll;
 @property(nonatomic) NSArray<NSLayoutConstraint *> *wideConstraints, *narrowConstraints;
+@property(nonatomic) NSArray<UIView *> *homeViews;
+@property(nonatomic) NSArray<UIButton *> *tabButtons;
+@property(nonatomic) UIView *contentView, *dimView;
+@property(nonatomic) UIButton *addButton, *settingsButton;
+@property(nonatomic) UITableViewController *tab;
 @end
 
 @implementation LauncherHomeViewController
@@ -52,27 +72,57 @@ static UIColor *accentColor(void) {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
     button.tintColor = UIColor.whiteColor;
-    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    if (action) {
+        [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    }
     [button.widthAnchor constraintEqualToConstant:36].active = YES;
     [button.heightAnchor constraintEqualToConstant:36].active = YES;
     return button;
 }
 
-- (UIButton *)tabWithTitle:(NSString *)title selected:(BOOL)selected action:(SEL)action {
+- (UIButton *)tabWithTitle:(NSString *)title action:(SEL)action {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setTitle:title forState:UIControlStateNormal];
     button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    button.tintColor = selected ? UIColor.whiteColor : [UIColor colorWithWhite:1 alpha:0.55];
-    if (action) {
-        [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    }
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
+}
+
+- (void)highlight:(UIButton *)selected {
+    for (UIButton *button in [self.tabButtons arrayByAddingObject:self.settingsButton]) {
+        button.tintColor = button == selected ? UIColor.whiteColor : [UIColor colorWithWhite:1 alpha:0.55];
+    }
+}
+
+// Shows a screen under the top bar, nil goes back to the home art
+- (void)showTab:(UITableViewController *)tab {
+    [self.tab willMoveToParentViewController:nil];
+    [self.tab.view removeFromSuperview];
+    [self.tab removeFromParentViewController];
+    self.tab = tab;
+    for (UIView *view in self.homeViews) {
+        view.hidden = tab != nil;
+    }
+    self.contentView.hidden = self.dimView.hidden = !tab;
+    self.addButton.hidden = YES;
+    if (!tab) {
+        [self reloadContent];
+        return;
+    }
+    [self addChildViewController:tab];
+    // Table screens replace their view while loading, so load before asking for it
+    [tab loadViewIfNeeded];
+    tab.tableView.backgroundColor = UIColor.clearColor;
+    tab.view.frame = self.contentView.bounds;
+    tab.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.contentView addSubview:tab.view];
+    [tab didMoveToParentViewController:self];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    self.view.backgroundColor = [UIColor colorWithRed:0.055 green:0.063 blue:0.09 alpha:1];
+    self.view.backgroundColor = obsidiaBackground();
     self.view.clipsToBounds = YES;
 
     self.heroView = [UIImageView new];
@@ -96,17 +146,24 @@ static UIColor *accentColor(void) {
     brand.font = [UIFont systemFontOfSize:19 weight:UIFontWeightHeavy];
     [brand setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
 
-    UIStackView *tabs = [[UIStackView alloc] initWithArrangedSubviews:@[
-        [self tabWithTitle:@"Home" selected:YES action:nil],
-        [self tabWithTitle:@"Versions" selected:NO action:@selector(actionVersions)],
-        [self tabWithTitle:@"Mods" selected:NO action:@selector(actionBrowse)],
-        [self tabWithTitle:@"Controls" selected:NO action:@selector(actionControls)]
-    ]];
+    self.tabButtons = @[
+        [self tabWithTitle:@"Home" action:@selector(actionHome)],
+        [self tabWithTitle:@"Versions" action:@selector(actionVersions)],
+        [self tabWithTitle:@"Mods" action:@selector(actionBrowse)],
+        [self tabWithTitle:@"Controls" action:@selector(actionControls)]
+    ];
+    UIStackView *tabs = [[UIStackView alloc] initWithArrangedSubviews:self.tabButtons];
     tabs.spacing = 20;
 
     self.accountButton = [self buttonWithSymbol:@"person.crop.circle" action:@selector(actionAccount:)];
+    self.settingsButton = [self buttonWithSymbol:@"gearshape" action:@selector(actionSettings)];
+    // The "+" of the Versions tab, to create a new version
+    self.addButton = [self buttonWithSymbol:@"plus" action:nil];
+    self.addButton.showsMenuAsPrimaryAction = YES;
+    self.addButton.hidden = YES;
     UIStackView *icons = [[UIStackView alloc] initWithArrangedSubviews:@[
-        [self buttonWithSymbol:@"gearshape" action:@selector(actionSettings)],
+        self.addButton,
+        self.settingsButton,
         self.accountButton,
         [self buttonWithSymbol:@"line.3.horizontal" action:@selector(actionSidebar)]
     ]];
@@ -126,7 +183,7 @@ static UIColor *accentColor(void) {
     [self.launchButton setTitle:@"Launch" forState:UIControlStateNormal];
     self.launchButton.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
     self.launchButton.tintColor = UIColor.whiteColor;
-    self.launchButton.backgroundColor = accentColor();
+    self.launchButton.backgroundColor = obsidiaAccent();
     self.launchButton.layer.cornerRadius = 10;
     // Primary action, so the account picker can resume the launch
     [self.launchButton addTarget:self action:@selector(actionLaunch:) forControlEvents:UIControlEventPrimaryActionTriggered];
@@ -193,6 +250,30 @@ static UIColor *accentColor(void) {
         [self.titleLabel.bottomAnchor constraintEqualToAnchor:self.subtitleLabel.topAnchor constant:-2]
     ]];
 
+    // Tab screens sit under the top bar, over a darkened picture
+    self.dimView = [UIView new];
+    self.dimView.backgroundColor = [obsidiaBackground() colorWithAlphaComponent:0.7];
+    self.dimView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.dimView.frame = self.view.bounds;
+    self.dimView.hidden = YES;
+    [self.view insertSubview:self.dimView aboveSubview:self.heroView];
+    self.contentView = [UIView new];
+    self.contentView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.contentView.clipsToBounds = YES;
+    self.contentView.hidden = YES;
+    [self.view addSubview:self.contentView];
+    NSLayoutConstraint *contentTop = [self.contentView.topAnchor constraintEqualToAnchor:icons.bottomAnchor constant:8];
+    contentTop.priority = UILayoutPriorityDefaultHigh;
+    [NSLayoutConstraint activateConstraints:@[
+        contentTop,
+        [self.contentView.topAnchor constraintGreaterThanOrEqualToAnchor:tabs.bottomAnchor constant:8],
+        [self.contentView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [self.contentView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [self.contentView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]
+    ]];
+
+    self.homeViews = @[self.titleLabel, self.subtitleLabel, self.launchButton, editButton, self.cardScroll];
+    [self highlight:self.tabButtons[0]];
     [self fetchArtwork];
 }
 
@@ -219,6 +300,7 @@ static UIColor *accentColor(void) {
     [nav setToolbarHidden:!nav.isBusy animated:animated];
     [PLProfiles updateCurrent];
     [self reloadContent];
+    [self.tab.tableView reloadData];
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -252,6 +334,9 @@ static UIColor *accentColor(void) {
 
 - (void)fetchArtwork {
     if (artworkURLs) return;
+    // Last list seen, used until (or unless) a newer one arrives
+    artworkURLs = [NSUserDefaults.standardUserDefaults dictionaryForKey:@"obsidia.artwork"];
+    [self reloadContent];
     __weak LauncherHomeViewController *weakSelf = self;
     AFHTTPSessionManager *manager = [AFHTTPSessionManager manager];
     [manager GET:[kContentHost stringByAppendingString:@"/v2/javaPatchNotes.json"] parameters:nil headers:nil progress:nil
@@ -264,6 +349,7 @@ static UIColor *accentColor(void) {
             }
         }
         artworkURLs = urls;
+        [NSUserDefaults.standardUserDefaults setObject:urls forKey:@"obsidia.artwork"];
         [weakSelf reloadContent];
     } failure:^(NSURLSessionTask *task, NSError *error) {
         NSLog(@"[Home] Could not load version artwork: %@", error.localizedDescription);
@@ -299,13 +385,7 @@ static UIColor *accentColor(void) {
     self.titleLabel.text = [NSString stringWithFormat:@"%@ %@", version, loader];
     self.subtitleLabel.text = PLProfiles.current.selectedProfileName;
 
-    self.heroView.image = nil;
-    NSURL *heroURL = [self artworkForVersion:version];
-    if (heroURL) {
-        [self.heroView setImageWithURL:heroURL];
-    } else {
-        [self.heroView cancelImageDownloadTask];
-    }
+    showArtwork(self.heroView, [self artworkForVersion:version]);
 
     [self.cardStack.arrangedSubviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
     for (NSString *name in [PLProfiles.current.profiles.allKeys sortedArrayUsingSelector:@selector(localizedStandardCompare:)]) {
@@ -318,13 +398,12 @@ static UIColor *accentColor(void) {
         [card addTarget:self action:@selector(actionSelect:) forControlEvents:UIControlEventTouchUpInside];
         if ([name isEqualToString:PLProfiles.current.selectedProfileName]) {
             card.layer.borderWidth = 2.5;
-            card.layer.borderColor = accentColor().CGColor;
+            card.layer.borderColor = obsidiaAccent().CGColor;
         }
 
         UIImageView *art = [UIImageView new];
         art.contentMode = UIViewContentModeScaleAspectFill;
-        NSURL *artURL = [self artworkForVersion:cardVersion];
-        if (artURL) [art setImageWithURL:artURL];
+        showArtwork(art, [self artworkForVersion:cardVersion]);
 
         UILabel *label = [UILabel new];
         label.text = title;
@@ -383,26 +462,38 @@ static UIColor *accentColor(void) {
     [self presentViewController:[[UINavigationController alloc] initWithRootViewController:vc] animated:YES completion:nil];
 }
 
+- (void)actionHome {
+    [self highlight:self.tabButtons[0]];
+    [self showTab:nil];
+}
+
 - (void)actionVersions {
-    [self.navigationController pushViewController:[LauncherProfilesViewController new] animated:YES];
+    [self highlight:self.tabButtons[1]];
+    LauncherProfilesViewController *vc = [LauncherProfilesViewController new];
+    [self showTab:vc];
+    self.addButton.menu = [(UIBarButtonItem *)[vc valueForKey:@"createButtonItem"] menu];
+    self.addButton.hidden = !self.addButton.menu;
 }
 
 - (void)actionBrowse {
     if (getenv("DEMO_LOCK")) return;
-    [ModManagerViewController presentFrom:self];
+    [self highlight:self.tabButtons[2]];
+    [self showTab:[ModManagerViewController tabController]];
 }
 
 - (void)actionControls {
+    [self highlight:self.tabButtons[3]];
     ControlsViewController *vc = [ControlsViewController new];
     __weak UINavigationController *nav = self.navigationController;
     vc.editButtons = ^{
         [nav performSelector:@selector(enterCustomControls)];
     };
-    [self presentViewController:[[UINavigationController alloc] initWithRootViewController:vc] animated:YES completion:nil];
+    [self showTab:vc];
 }
 
 - (void)actionSettings {
-    [self.navigationController pushViewController:[LauncherPreferencesViewController new] animated:YES];
+    [self highlight:self.settingsButton];
+    [self showTab:(id)[LauncherPreferencesViewController new]];
 }
 
 - (void)actionAccount:(UIButton *)sender {

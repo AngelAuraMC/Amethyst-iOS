@@ -41,6 +41,24 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 
 @end
 
+static BOOL isOfflineError(id error) {
+    if (![error isKindOfClass:NSError.class] || ![[error domain] isEqualToString:NSURLErrorDomain]) {
+        return NO;
+    }
+    switch ([error code]) {
+        case NSURLErrorNotConnectedToInternet:
+        case NSURLErrorTimedOut:
+        case NSURLErrorCannotFindHost:
+        case NSURLErrorCannotConnectToHost:
+        case NSURLErrorNetworkConnectionLost:
+        case NSURLErrorDNSLookupFailed:
+        case NSURLErrorDataNotAllowed:
+        case NSURLErrorInternationalRoamingOff:
+            return YES;
+    }
+    return NO;
+}
+
 @implementation LauncherNavigationController
 
 - (void)viewDidLoad
@@ -142,6 +160,13 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         // Perform token refreshment on startup
         [self setInteractionEnabled:NO forDownloading:NO];
         id callback = ^(id status, BOOL success) {
+            if (!success && isOfflineError(status)) {
+                // Play with the saved account, sign-in refreshes next time
+                BaseAuthenticator.current.authData[@"accessToken"] = @"offline";
+                self.progressText.text = nil;
+                [self setInteractionEnabled:YES forDownloading:NO];
+                return;
+            }
             status = [status description];
             self.progressText.text = status;
             if (status == nil) {

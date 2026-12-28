@@ -147,6 +147,7 @@ add_executable(AngelAuraAmethyst
   GameSurfaceView.m
   JavaGUIViewController.m
   LauncherHomeViewController.m
+  ObsidiaTheme.m
   ControlsViewController.m
   CrashAnalyzer.m
   installer/ModManagerViewController.m

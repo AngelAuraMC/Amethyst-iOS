@@ -126,7 +126,8 @@
         // This is likely local version, check if json exists and has inheritsFrom
         NSMutableDictionary *json = parseJSONFromFile(path);
         if (json[@"NSErrorObject"]) {
-            [self finishDownloadWithErrorString:[json[@"NSErrorObject"] localizedDescription]];
+            // Offline the online list is empty, so say what to do
+            [self finishDownloadWithErrorString:[NSString stringWithFormat:@"%@ is not downloaded yet. Connect to the internet and launch it once, then it works offline.", versionStr]];
             return;
         } else if (json[@"inheritsFrom"]) {
             version = (id)[MinecraftResourceUtils findVersion:json[@"inheritsFrom"] inList:remoteVersionList];
@@ -332,6 +333,7 @@
         }
     }
     [fm removeItemAtPath:stagingPath error:nil];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"ModsChanged" object:nil];
 
     if (success) {
         self.progress.completedUnitCount++;
