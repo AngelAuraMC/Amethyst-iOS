@@ -11,7 +11,7 @@
 #include "ios_uikit_bridge.h"
 #include "utils.h"
 
-void internal_showDialog(NSString* title, NSString* message) {
+static void presentDialog(NSString *title, NSString *message, UIAlertAction *extra) {
     NSLog(@"[UI] Dialog shown: %@: %@", title, message);
 
     UIAlertController* alert = [UIAlertController alertControllerWithTitle:title
@@ -20,6 +20,7 @@ void internal_showDialog(NSString* title, NSString* message) {
     //text.dataDetectorTypes = UIDataDetectorTypeLink;
     UIAlertAction* okAction = [UIAlertAction actionWithTitle:localize(@"OK", nil) style:UIAlertActionStyleDefault handler:nil];
     [alert addAction:okAction];
+    if (extra) [alert addAction:extra];
 
     UIWindow *alertWindow = [[UIWindow alloc] initWithWindowScene:UIWindow.mainWindow.windowScene];
     alertWindow.frame = UIScreen.mainScreen.bounds;
@@ -29,6 +30,18 @@ void internal_showDialog(NSString* title, NSString* message) {
     objc_setAssociatedObject(alert, @selector(alertWindow), alertWindow, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     [alertWindow.rootViewController presentViewController:alert animated:YES completion:nil];
+}
+
+void internal_showDialog(NSString* title, NSString* message) {
+    presentDialog(title, message, nil);
+}
+
+void showDialogWithAction(NSString *title, NSString *message, NSString *actionTitle, void (^action)(void)) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        presentDialog(title, message, [UIAlertAction actionWithTitle:actionTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *unused) {
+            action();
+        }]);
+    });
 }
 
 void showDialog(NSString* title, NSString* message) {

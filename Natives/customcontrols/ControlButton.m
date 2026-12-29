@@ -192,6 +192,10 @@
     self.frame = CGRectMake(propX, propY, propW, propH);
     self.alpha = [self.properties[@"opacity"] floatValue];
     self.alpha = MAX(self.alpha, isControlModifiable ? 0.1 : 0.01);
+    // Player's see-through setting, the editor shows the layout as saved
+    if (!isControlModifiable) {
+        self.alpha *= MAX(getPrefFloat(@"control.button_opacity"), 20) / 100.0;
+    }
     self.backgroundColor = convertARGB2UIColor(propBackgroundColor);
     if ([self.properties[@"isToggle"] boolValue]) {
         self.savedBackgroundColor = self.backgroundColor;

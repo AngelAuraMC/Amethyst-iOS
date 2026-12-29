@@ -28,7 +28,7 @@
             @"allow_microphone": @NO
         }.mutableCopy,
         @"control": @{
-            @"default_ctrl": @"default.json",
+            @"default_ctrl": @"pocket.json",
             @"control_safe_area": UIApplication.sharedApplication ? NSStringFromUIEdgeInsets(getDefaultSafeArea()) : @"",
             @"default_gamepad_ctrl": @"default.json",
             @"controller_type": @"xbox",
@@ -40,6 +40,7 @@
             @"slideable_hotbar": @NO,
             @"press_duration": @(400),
             @"button_scale": @(100),
+            @"button_opacity": @(100),
             @"mouse_scale": @(100),
             @"mouse_speed": @(100),
             @"virtmouse_enable": @NO,
@@ -56,7 +57,8 @@
                 }.mutableCopy,
                 @"8": @"internal",
                 @"17": @"internal",
-                @"21": @"internal"
+                @"21": @"internal",
+                @"25": @"internal"
             }.mutableCopy,
             @"java_args": @"",
             @"env_variables": @"",

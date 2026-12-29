@@ -190,9 +190,9 @@
     [PLProfiles.current save];
     [self actionClose];
 
-    // Call LauncherProfilesViewController's viewWillAppear
+    // Call the underlying screen's viewWillAppear
     UINavigationController *navVC = (id) ((UISplitViewController *)self.presentingViewController).viewControllers[1];
-    [navVC.viewControllers[0] viewWillAppear:NO];
+    [navVC.topViewController viewWillAppear:NO];
 }
 
 - (BOOL)isPickFieldAtSection:(NSString *)section key:(NSString *)key {

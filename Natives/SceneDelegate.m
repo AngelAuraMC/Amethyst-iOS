@@ -1,4 +1,5 @@
 #import "SceneDelegate.h"
+#import "ObsidiaTheme.h"
 #import "ios_uikit_bridge.h"
 #import "utils.h"
 
@@ -16,6 +17,7 @@ extern UIWindow *mainWindow;
     self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
     self.window.frame = windowScene.coordinateSpace.bounds;
     mainWindow = self.window;
+    obsidiaApplyTheme(self.window);
     launchInitialViewController(self.window);
     [self.window makeKeyAndVisible];
 }

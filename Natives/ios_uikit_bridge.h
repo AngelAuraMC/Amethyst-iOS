@@ -7,6 +7,7 @@
 
 UIViewController* tmpRootVC;
 
+void showDialogWithAction(NSString *title, NSString *message, NSString *actionTitle, void (^action)(void));
 void showDialog(NSString* title, NSString* message);
 jstring UIKit_accessClipboard(JNIEnv* env, jint action, jstring copySrc);
 void UIKit_launchMinecraftSurfaceVC(UIWindow *window, NSDictionary *metadata);

@@ -1,10 +1,6 @@
 name: Development build
 
 on:
-  pull_request:
-    branches-ignore:
-      - 'l10n_main'
-    types: [opened, reopened]
   push:
     branches-ignore:
       - 'l10n_main'
@@ -12,116 +8,79 @@ on:
 
 jobs:
   build:
-    name: Development build
+    name: Build iOS app
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - platform: 2
-            platform_name: ios
-    
-    runs-on: J316sAP
+        runner: [macos-15, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     steps:
-      - name: Remove work folders
-        run: |
-          echo "before"
-          ls -lah ./
-          rm -rf ./* || true
-          rm -rf ./.??* || true
-          echo "after"
-          ls -lah ./
-          
       - name: Checkout repository
-        uses: actions/checkout@main
-
-      - name: Checkout repository submodules
-        run: git submodule update --init --recursive
-
-      - name: Get gl4es latest commit hash
-        id: gl4es-sha
-        run: echo "::set-output name=sha::$(echo $(git ls-remote https://github.com/PojavLauncherTeam/gl4es-114-extra refs/heads/master | grep -io '^\S*'))"
-        shell: bash
-
-      - name: Cache gl4es
-        uses: actions/cache@main
-        if: false # use gl4es 1.1.5
-        id: gl4es-cache
+        uses: actions/checkout@v4
         with:
-          path: gl4es/libs
-          key: gl4es-holy-ios-shared-2-${{ steps.gl4es-sha.outputs.sha }}
+          submodules: recursive
 
-      - name: Get gl4es
-        if: false && steps.gl4es-cache.outputs.cache-hit != 'true'
-        uses: actions/checkout@main
+      - name: Set up JDK 8
+        uses: actions/setup-java@v4
         with:
-          repository: 'PojavLauncherTeam/gl4es-114-extra'
-          path: 'gl4es'
+          distribution: zulu
+          java-version: '8'
 
-      - name: Build gl4es
-        if: false && steps.gl4es-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
+      - name: Install build tools (Apple Silicon)
+        if: runner.arch == 'ARM64'
+        run: brew install ldid make lld
+
+      # Homebrew has no ready-made Intel builds of lld, and compiling it takes hours.
+      - name: Install build tools (Intel)
+        if: runner.arch == 'X64'
         run: |
-          cd gl4es
-          git config user.email "github-actions@users.noreply.github.com"
-          git config user.name "github-actions"
-          export PATH=/opt/procursus/bin:$PATH
-          wget https://github.com/leetal/ios-cmake/raw/master/ios.toolchain.cmake
-          cmake -B build -DCMAKE_TOOLCHAIN_FILE=ios.toolchain.cmake -DDEFAULT_ES=2 \
-            -DNOX11=ON -DNOEGL=OFF -DSTATICLIB=OFF -DPLATFORM=OS64 \
-            -DCMAKE_C_FLAGS=-Wno-error=implicit-function-declaration
-          cmake --build build --config RelWithDebInfo --target GL
-          cp -R lib/libGL.dylib ../Natives/resources/Frameworks/libgl4es_114.dylib
-          
-      - name: Push gl4es
-        if: false && github.event != 'pull_request' && github.ref_name == 'main' && steps.gl4es-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
+          brew install make
+          mkdir -p "$HOME/tools"
+          curl -fsSL -o "$HOME/tools/ldid" https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64
+          curl -fsSL -o "$RUNNER_TEMP/micromamba" https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-osx-64
+          chmod +x "$HOME/tools/ldid" "$RUNNER_TEMP/micromamba"
+          "$RUNNER_TEMP/micromamba" create -y -r "$RUNNER_TEMP/mamba" -p "$HOME/llvm" -c conda-forge lld
+          ln -s "$HOME/llvm/bin/ld64.lld" "$HOME/llvm/bin/lld" "$HOME/tools/"
+          echo "$HOME/tools" >> "$GITHUB_PATH"
+
+      - name: Check build tools
         run: |
-          git add Natives/resources/Frameworks/libgl4es_114.dylib
-          git commit -am "CI: Update gl4es"
-          git push
+          which ldid gmake ld64.lld
+          ld64.lld --version
 
-      - name: Build for ${{ matrix.platform_name }}
+      # The source uses iOS 26 APIs, so the older default Xcode cannot compile it.
+      - name: Select the newest Xcode 26
         run: |
-          export PATH=/opt/homebrew/bin:$PATH
-          export SLIMMED=1
-          if [ "${{ matrix.platform_name }}" == "ios" ]; then
-            # Build ipa and tipa for iOS
-            gmake -j$(sysctl -n hw.ncpu) dsym package PLATFORM=${{ matrix.platform }}
-            gmake -j$(sysctl -n hw.ncpu) dsym package PLATFORM=${{ matrix.platform }} TROLLSTORE_JIT_ENT=1
-          elif [ "${{ matrix.platform_name }}" == "tvos" ]; then
-            # Build tipa only for tvOS
-            gmake -j$(sysctl -n hw.ncpu) dsym package PLATFORM=${{ matrix.platform }} TROLLSTORE_JIT_ENT=1
-          else
-            # Build ipa only for everything else
-            gmake -j$(sysctl -n hw.ncpu) dsym package PLATFORM=${{ matrix.platform }}
-          fi
+          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
 
-      - name: Upload regular ipa
-        uses: actions/upload-artifact@main
-        with:
-          name: org.angelauramc.amethyst-${{ matrix.platform_name }}.ipa
-          path: artifacts/org.angelauramc.amethyst-*-${{ matrix.platform_name }}.ipa
+      - name: Test the crash explanations
+        run: |
+          clang -fobjc-arc -framework Foundation -INatives Natives/CrashAnalyzer.m tests/crash_test.m -o "$RUNNER_TEMP/crash_test"
+          "$RUNNER_TEMP/crash_test"
+          clang -fobjc-arc -framework Foundation -INatives Natives/CrashAnalyzer.m Natives/ModFile.m Natives/WorldBackup.m tests/features_test.m -o "$RUNNER_TEMP/features_test"
+          "$RUNNER_TEMP/features_test"
 
-      - name: Upload regular tipa
-        uses: actions/upload-artifact@main
-        with:
-          name: org.angelauramc.amethyst-${{ matrix.platform_name }}-trollstore.tipa
-          path: artifacts/org.angelauramc.amethyst-*-${{ matrix.platform_name }}-trollstore.tipa
+      - name: Build
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+        run: |
+          export BOOTJDK="$JAVA_HOME/bin"
+          gmake -k -j$(sysctl -n hw.ncpu) package PLATFORM=2
+          gmake -k -j$(sysctl -n hw.ncpu) package PLATFORM=2 TROLLSTORE_JIT_ENT=1
 
-      - name: Upload slimmed ipa
-        uses: actions/upload-artifact@main
+      - name: Upload ipa
+        uses: actions/upload-artifact@v4
         with:
-          name: org.angelauramc.amethyst.slimmed-${{ matrix.platform_name }}.ipa
-          path: artifacts/org.angelauramc.amethyst.slimmed-*-${{ matrix.platform_name }}.ipa
+          name: Obsidia-${{ matrix.runner }}.ipa
+          path: artifacts/org.angelauramc.amethyst-*-ios.ipa
+          if-no-files-found: error
 
-      - name: Upload slimmed tipa
-        uses: actions/upload-artifact@main
+      - name: Upload TrollStore tipa
+        uses: actions/upload-artifact@v4
         with:
-          name: org.angelauramc.amethyst.slimmed-${{ matrix.platform_name }}-trollstore.tipa
-          path: artifacts/org.angelauramc.amethyst.slimmed-*-${{ matrix.platform_name }}-trollstore.tipa
-
-      - name: Upload PojavLauncher.dSYM
-        uses: actions/upload-artifact@main
-        if: matrix.platform_name == 'ios'
-        with:
-          name: AngelAuraAmethyst.dSYM
-          path: artifacts/AngelAuraAmethyst.dSYM
+          name: Obsidia-trollstore-${{ matrix.runner }}.tipa
+          path: artifacts/org.angelauramc.amethyst-*-ios-trollstore.tipa
+          if-no-files-found: error

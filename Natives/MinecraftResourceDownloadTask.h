@@ -13,5 +13,7 @@
 
 - (void)downloadVersion:(NSDictionary *)version;
 - (void)downloadModpackFromAPI:(ModpackAPI *)api detail:(NSDictionary *)modDetail atIndex:(NSUInteger)selectedVersion;
+// mods: the @"downloads" array of a ModResolver plan
+- (void)downloadMods:(NSArray<NSDictionary *> *)mods toPath:(NSString *)modsPath;
 
 @end

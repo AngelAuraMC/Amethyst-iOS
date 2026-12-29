@@ -1,3 +1,6 @@
+#import "CrashAnalyzer.h"
+#import "installer/ModManagerViewController.h"
+#import "ios_uikit_bridge.h"
 #import "PLLogOutputView.h"
 #import "SurfaceViewController.h"
 #import "utils.h"
@@ -185,6 +188,21 @@ static PLLogOutputView* current;
         UIBarButtonItem *exitItem = navigationBar.items[0].rightBarButtonItems[0];
         navigationBar.items[0].rightBarButtonItems = nil;
         navigationBar.items[0].rightBarButtonItem = exitItem;
+
+        NSString *log = [NSString stringWithContentsOfFile:
+            [NSString stringWithFormat:@"%s/latestlog.txt", getenv("AME_HOME")] encoding:NSUTF8StringEncoding error:nil];
+        NSString *reason = [CrashAnalyzer explanationForLog:log];
+        NSString *mod = reason ? [ModManagerViewController enabledModNamed:[CrashAnalyzer culpritForLog:log]] : nil;
+        if (mod) {
+            showDialogWithAction(@"Why the game stopped", reason, [@"Turn off " stringByAppendingString:mod.lastPathComponent], ^{
+                NSError *error;
+                BOOL ok = [NSFileManager.defaultManager moveItemAtPath:mod toPath:[mod stringByAppendingString:@".disabled"] error:&error];
+                showDialog(ok ? @"Mod turned off" : localize(@"Error", nil),
+                    ok ? @"Close Obsidia, open it again and tap Launch." : error.localizedDescription);
+            });
+        } else if (reason) {
+            showDialog(@"Why the game stopped", reason);
+        }
 
         if (canAppendToLog) {
             canAppendToLog = NO;

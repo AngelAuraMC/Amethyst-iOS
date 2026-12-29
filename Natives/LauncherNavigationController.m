@@ -1,3 +1,5 @@
+#import <SystemConfiguration/SystemConfiguration.h>
+#import <netinet/in.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "authenticator/BaseAuthenticator.h"
 #import "AFNetworking.h"
@@ -5,6 +7,7 @@
 #import "CustomControlsViewController.h"
 #import "DownloadProgressViewController.h"
 #import "JavaGUIViewController.h"
+#import "LauncherHomeViewController.h"
 #import "LauncherMenuViewController.h"
 #import "LauncherNavigationController.h"
 #import "LauncherPreferences.h"
@@ -36,8 +39,27 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 @property(nonatomic) UIButton* buttonInstall;
 @property(nonatomic) UIBarButtonItem* buttonInstallItem;
 @property(nonatomic) int profileSelectedAt;
+@property(nonatomic) BOOL isBusy;
 
 @end
+
+static BOOL isOfflineError(id error) {
+    if (![error isKindOfClass:NSError.class] || ![[error domain] isEqualToString:NSURLErrorDomain]) {
+        return NO;
+    }
+    switch ([error code]) {
+        case NSURLErrorNotConnectedToInternet:
+        case NSURLErrorTimedOut:
+        case NSURLErrorCannotFindHost:
+        case NSURLErrorCannotConnectToHost:
+        case NSURLErrorNetworkConnectionLost:
+        case NSURLErrorDNSLookupFailed:
+        case NSURLErrorDataNotAllowed:
+        case NSURLErrorInternationalRoamingOff:
+            return YES;
+    }
+    return NO;
+}
 
 @implementation LauncherNavigationController
 
@@ -131,11 +153,22 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         selector:@selector(receiveNotification:) 
         name:@"InstallModpack"
         object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self
+        selector:@selector(receiveModsNotification:)
+        name:@"InstallMods"
+        object:nil];
 
     if ([BaseAuthenticator.current isKindOfClass:MicrosoftAuthenticator.class]) {
         // Perform token refreshment on startup
         [self setInteractionEnabled:NO forDownloading:NO];
         id callback = ^(id status, BOOL success) {
+            if (!success && isOfflineError(status)) {
+                // Play with the saved account, sign-in refreshes next time
+                BaseAuthenticator.current.authData[@"accessToken"] = @"offline";
+                self.progressText.text = nil;
+                [self setInteractionEnabled:YES forDownloading:NO];
+                return;
+            }
             status = [status description];
             self.progressText.text = status;
             if (status == nil) {
@@ -276,6 +309,28 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         self.buttonInstallItem.enabled = enabled;
     }
     UIApplication.sharedApplication.idleTimerDisabled = !enabled;
+
+    // The home screen hides the toolbar, show it while there is progress to report
+    self.isBusy = !enabled;
+    if ([self.topViewController isKindOfClass:LauncherHomeViewController.class]) {
+        [self setToolbarHidden:enabled animated:YES];
+    }
+}
+
+- (void)selectProfileNamed:(NSString *)name {
+    NSUInteger row = [PLProfiles.current.profiles.allKeys indexOfObject:name];
+    if (row == NSNotFound) return;
+    [self.versionPickerView selectRow:row inComponent:0 animated:NO];
+    [self pickerView:self.versionPickerView didSelectRow:row inComponent:0];
+    PLProfiles.current.selectedProfileName = name;
+}
+
+- (void)launchSelectedProfileFrom:(UIButton *)sender {
+    // Same button state as the toolbar: disabled while the version list loads
+    BOOL ready = self.buttonInstall ? self.buttonInstall.enabled : self.buttonInstallItem.enabled;
+    if (self.task || ready) {
+        [self performInstallOrShowDetails:sender];
+    }
 }
 
 - (void)launchMinecraft:(UIButton *)sender {
@@ -422,7 +477,57 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     });
 }
 
+- (void)receiveModsNotification:(NSNotification *)notification {
+    if (self.task) {
+        showDialog(localize(@"Error", nil), localize(@"mod.error.busy", nil));
+        return;
+    }
+    [self setInteractionEnabled:NO forDownloading:YES];
+    self.task = [MinecraftResourceDownloadTask new];
+    __weak LauncherNavigationController *weakSelf = self;
+    self.task.handleError = ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf setInteractionEnabled:YES forDownloading:YES];
+            weakSelf.task = nil;
+            weakSelf.progressVC = nil;
+        });
+    };
+    [self.task downloadMods:notification.userInfo[@"mods"] toPath:notification.userInfo[@"path"]];
+    self.progressViewMain.observedProgress = self.task.progress;
+    [self.task.progress addObserver:self
+        forKeyPath:@"fractionCompleted"
+        options:NSKeyValueObservingOptionInitial
+        context:ProgressObserverContext];
+}
+
+// StikDebug cannot start JIT over cellular data, so explain the way around it
+static BOOL onCellular(void) {
+    struct sockaddr_in address = {.sin_len = sizeof(address), .sin_family = AF_INET};
+    SCNetworkReachabilityRef reachability = SCNetworkReachabilityCreateWithAddress(NULL, (const struct sockaddr *)&address);
+    SCNetworkReachabilityFlags flags = 0;
+    BOOL known = SCNetworkReachabilityGetFlags(reachability, &flags);
+    CFRelease(reachability);
+    return known && (flags & kSCNetworkReachabilityFlagsReachable) && (flags & kSCNetworkReachabilityFlagsIsWWAN);
+}
+
 - (void)invokeAfterJITEnabled:(void(^)(void))handler {
+    static BOOL cellularExplained;
+    if (!cellularExplained && !isJITEnabled(false) && !getEntitlementValue(@"jb.pmap_cs.custom_trust") &&
+        !getPrefBool(@"debug.debug_skip_wait_jit") && onCellular()) {
+        UIAlertController *tip = [UIAlertController alertControllerWithTitle:@"You're on cellular data"
+            message:@"JIT can't start over cellular. Do this:\n\n1. Keep LocalDevVPN connected.\n2. Turn Airplane Mode on.\n3. Tap Continue.\n4. When the game starts, turn Airplane Mode off."
+            preferredStyle:UIAlertControllerStyleAlert];
+        void (^proceed)(UIAlertAction *) = ^(UIAlertAction *action) {
+            cellularExplained = YES;
+            [self invokeAfterJITEnabled:handler];
+            cellularExplained = NO;
+        };
+        [tip addAction:[UIAlertAction actionWithTitle:@"Continue" style:UIAlertActionStyleDefault handler:proceed]];
+        [tip addAction:[UIAlertAction actionWithTitle:@"Try anyway" style:UIAlertActionStyleCancel handler:proceed]];
+        [self presentViewController:tip animated:YES completion:nil];
+        return;
+    }
+
     localVersionList = remoteVersionList = nil;
     BOOL hasTrollStoreJIT = getEntitlementValue(@"jb.pmap_cs.custom_trust");
     BOOL isLiveContainer = getenv("LC_HOME_PATH") != NULL;

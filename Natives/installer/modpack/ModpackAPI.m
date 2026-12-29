@@ -7,6 +7,11 @@
 
 #pragma mark Interface methods
 
+// Modrinth requires a uniquely identifying User-Agent
++ (NSString *)userAgent {
+    return [NSString stringWithFormat:@"Obsidia/%@", NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"]];
+}
+
 - (instancetype)initWithURL:(NSString *)url {
     self = [super init];
     self.baseURL = url;
@@ -32,7 +37,7 @@
     dispatch_group_enter(group);
     NSString *url = [self.baseURL stringByAppendingPathComponent:endpoint];
     AFHTTPSessionManager *manager = [AFHTTPSessionManager manager];
-    [manager GET:url parameters:params headers:nil progress:nil
+    [manager GET:url parameters:params headers:@{@"User-Agent": ModpackAPI.userAgent} progress:nil
     success:^(NSURLSessionTask *task, id obj) {
         result = obj;
         dispatch_group_leave(group);

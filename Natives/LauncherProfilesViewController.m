@@ -14,12 +14,15 @@
 #import "UIKit+hook.h"
 #import "installer/FabricInstallViewController.h"
 #import "installer/ForgeInstallViewController.h"
+#import "installer/ModInstallViewController.h"
 #import "installer/ModpackInstallViewController.h"
+#import "installer/modpack/ModResolver.h"
 #import "ios_uikit_bridge.h"
 #import "utils.h"
 
 typedef NS_ENUM(NSUInteger, LauncherProfilesTableSection) {
     kInstances,
+    kMods,
     kProfiles
 };
 
@@ -118,6 +121,33 @@ typedef NS_ENUM(NSUInteger, LauncherProfilesTableSection) {
     [self presentNavigatedViewController:vc];
 }
 
+- (void)actionBrowseMods {
+    [LauncherProfilesViewController browseModsFrom:self];
+}
+
++ (void)browseModsFrom:(UIViewController *)presenter {
+    NSDictionary *profile = PLProfiles.current.selectedProfile;
+    NSString *versionId = profile[@"lastVersionId"];
+    NSString *jsonPath = [NSString stringWithFormat:@"%1$s/versions/%2$@/%2$@.json", getenv("GAME_DIR"), versionId];
+    NSDictionary *json = parseJSONFromFile(jsonPath);
+    NSDictionary *target = [ModResolver targetForVersionId:versionId versionJSON:json[@"NSErrorObject"] ? nil : json];
+    if (!target) {
+        showDialog(localize(@"Error", nil), [NSString stringWithFormat:localize(@"mod.error.no_loader", nil), profile[@"name"], versionId]);
+        return;
+    }
+
+    // Must match the game directory used by JavaLauncher
+    NSString *gameDir = [NSString stringWithFormat:@"%s/instances/%@/%@",
+        getenv("AME_HOME"), getPrefObject(@"general.game_directory"),
+        [PLProfiles resolveKeyForCurrentProfile:@"gameDir"]].stringByStandardizingPath;
+
+    ModInstallViewController *vc = [ModInstallViewController new];
+    vc.target = target;
+    vc.profileName = profile[@"name"];
+    vc.modsPath = [gameDir stringByAppendingPathComponent:@"mods"];
+    [presenter presentViewController:[[UINavigationController alloc] initWithRootViewController:vc] animated:YES completion:nil];
+}
+
 - (void)actionEditProfile:(NSDictionary *)profile {
     LauncherProfileEditorViewController *vc = [LauncherProfileEditorViewController new];
     vc.profile = profile.mutableCopy;
@@ -133,21 +163,23 @@ typedef NS_ENUM(NSUInteger, LauncherProfilesTableSection) {
 #pragma mark Table view
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 2;
+    return 3;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     switch (section) {
-        case 0: return localize(@"profile.section.instance", nil);
-        case 1: return localize(@"profile.section.profiles", nil);
+        case kInstances: return localize(@"profile.section.instance", nil);
+        case kMods: return localize(@"profile.section.mods", nil);
+        case kProfiles: return localize(@"profile.section.profiles", nil);
     }
     return nil;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
-        case 0: return 2;
-        case 1: return [PLProfiles.current.profiles count];
+        case kInstances: return 2;
+        case kMods: return 1;
+        case kProfiles: return [PLProfiles.current.profiles count];
     }
     return 0;
 }
@@ -175,6 +207,13 @@ typedef NS_ENUM(NSUInteger, LauncherProfilesTableSection) {
     }
 }
 
+- (void)setupModsCell:(UITableViewCell *) cell {
+    cell.userInteractionEnabled = !getenv("DEMO_LOCK");
+    cell.imageView.image = [UIImage systemImageNamed:@"square.and.arrow.down"];
+    cell.textLabel.text = localize(@"mod.title.browse", nil);
+    cell.detailTextLabel.text = localize(@"mod.detail.browse", nil);
+}
+
 - (void)setupProfileCell:(UITableViewCell *) cell atRow:(NSInteger)row {
     NSMutableDictionary *profile = PLProfiles.current.profiles.allValues[row];
 
@@ -188,7 +227,7 @@ typedef NS_ENUM(NSUInteger, LauncherProfilesTableSection) {
 
 - (UITableViewCell *)tableView:(nonnull UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    NSString *cellID = indexPath.section == kInstances ? @"InstanceCell" : @"ProfileCell";
+    NSString *cellID = @[@"InstanceCell", @"ModsCell", @"ProfileCell"][indexPath.section];
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:cellID];
     if (cell == nil) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cellID];
@@ -207,6 +246,8 @@ typedef NS_ENUM(NSUInteger, LauncherProfilesTableSection) {
 
     if (indexPath.section == kInstances) {
         [self setupInstanceCell:cell atRow:indexPath.row];
+    } else if (indexPath.section == kMods) {
+        [self setupModsCell:cell];
     } else {
         [self setupProfileCell:cell atRow:indexPath.row];
     }
@@ -222,6 +263,9 @@ typedef NS_ENUM(NSUInteger, LauncherProfilesTableSection) {
         if (indexPath.row == 0) {
             [self.navigationController pushViewController:[LauncherPrefGameDirViewController new] animated:YES];
         }
+        return;
+    } else if (indexPath.section == kMods) {
+        [self actionBrowseMods];
         return;
     }
 
@@ -260,7 +304,7 @@ typedef NS_ENUM(NSUInteger, LauncherProfilesTableSection) {
 
 - (UITableViewCellEditingStyle)tableView:(UITableView *)tableView editingStyleForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    if (indexPath.section == kInstances || PLProfiles.current.profiles.count==1) {
+    if (indexPath.section != kProfiles || PLProfiles.current.profiles.count==1) {
         return UITableViewCellEditingStyleNone;
     }
     return UITableViewCellEditingStyleDelete;

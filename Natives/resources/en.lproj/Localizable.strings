@@ -78,7 +78,7 @@
 "launcher.menu.execute_jar" = "Execute .jar";
 
 "launcher.wait_jit.title" = "Waiting for JIT";
-"launcher.wait_jit.message" = "Amethyst relies on Just-in-time compilation for Java to work at maximum performance.";
+"launcher.wait_jit.message" = "Obsidia relies on Just-in-time compilation for Java to work at maximum performance.";
 "launcher.wait_jit_trollstore.message" = "If you still see this message, please enable URL Scheme in TrollStore.";
 
 "login.error.username.outOfRange" = "Username must be at least 3 characters and a maximum of 16 characters";
@@ -154,9 +154,9 @@
 "preference.title.debug_logging" = "Debug logging";
 "preference.detail.debug_logging" = "Logs internal settings and actions to latestlog.txt. This helps the developers find issues easier, but Minecraft may run slower as the logs will be written to more often.";
 "preference.title.appicon" = "Set app icon";
-"preference.detail.appicon" = "Allows you to choose between different Home Screen icons for Amethyst.";
-"preference.title.appicon-default" = "Familiar Amethyst light";
-"preference.title.appicon-dark" = "Familiar Amethyst dark";
+"preference.detail.appicon" = "Allows you to choose between different Home Screen icons for Obsidia.";
+"preference.title.appicon-default" = "Obsidia";
+"preference.title.appicon-dark" = "Obsidia dark";
 "preference.title.appicon-development" = "Penciled Development";
 "preference.title.hidden_sidebar" = "Hide main menu sidebar by default";
 "preference.detail.hidden_sidebar" = "Allows you to hide the sidebar on the main menu by default and when rotating.";
@@ -332,3 +332,13 @@
 "controller_configurator.section.footer.menu_mappings" = "Bindings when the mouse is not locked, such as on the title screen or in the pause menu.";
 "controller_configurator.section.controller_style" = "Controller type";
 "controller_configurator.section.footer.controller_style" = "Show different controller button names in this configurator.";
+"mod.title.browse" = "Browse mods";
+"mod.detail.browse" = "Install a Modrinth mod into the selected profile";
+"mod.title.install" = "Install mods";
+"mod.title.installed" = "Mods installed";
+"mod.button.install" = "Install";
+"mod.message.already_installed" = "Already installed, with all required mods.";
+"mod.message.present" = "Already installed: %@";
+"mod.error.busy" = "Another download is in progress. Try again when it finishes.";
+"mod.error.no_loader" = "The selected profile \"%@\" (%@) has no mod loader. Select a Fabric, Quilt, Forge or NeoForge profile first.";
+"profile.section.mods" = "Mods";

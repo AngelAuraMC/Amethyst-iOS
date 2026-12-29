@@ -9,6 +9,8 @@
 @property(nonatomic) NSError *lastError;
 @property(nonatomic) BOOL reachedLastPage;
 
+@property(class, nonatomic, readonly) NSString *userAgent;
+
 - (instancetype)initWithURL:(NSString *)url;
 - (NSMutableArray *)searchModWithFilters:(NSDictionary *)filters previousPageResult:(NSMutableArray *)prevResult;
 - (void)loadDetailsOfMod:(NSMutableDictionary *)item;

@@ -125,10 +125,12 @@ add_executable(AngelAuraAmethyst
 
   installer/FabricInstallViewController.m
   installer/ForgeInstallViewController.m
+  installer/ModInstallViewController.m
   installer/ModpackInstallViewController.m
   installer/FabricUtils.m
   installer/modpack/ModpackUtils.m
   installer/modpack/ModpackAPI.m
+  installer/modpack/ModResolver.m
   installer/modpack/CurseForgeAPI.m
   installer/modpack/ModrinthAPI.m
 
@@ -144,6 +146,14 @@ add_executable(AngelAuraAmethyst
   FileListViewController.m
   GameSurfaceView.m
   JavaGUIViewController.m
+  LauncherHomeViewController.m
+  ObsidiaTheme.m
+  ControlsViewController.m
+  CrashAnalyzer.m
+  ModFile.m
+  WorldBackup.m
+  WorldBackupViewController.m
+  installer/ModManagerViewController.m
   LauncherMenuViewController.m
   LauncherNavigationController.m
   LauncherNewsViewController.m

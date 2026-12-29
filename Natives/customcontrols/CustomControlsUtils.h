@@ -15,3 +15,8 @@ void generateAndSaveDefaultControlForGamepad();
 void loadControlObject(UIView* targetView, NSMutableDictionary* controlDictionary);
 
 void initKeycodeTable(NSMutableArray* keyCodeMap, NSMutableArray* keyValueMap);
+
+// Ready-made layouts: pocket, simple, building, pvp
+NSString* controlPresetFileName(NSString *preset);
+// Writes the preset unless it exists (so edits are kept), returns its file name
+NSString* writeControlPreset(NSString *preset);

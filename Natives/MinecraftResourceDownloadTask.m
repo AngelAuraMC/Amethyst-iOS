@@ -1,5 +1,6 @@
 #include <CommonCrypto/CommonDigest.h>
 
+#import "WorldBackup.h"
 #import "authenticator/BaseAuthenticator.h"
 #import "installer/modpack/ModpackAPI.h"
 #import "AFNetworking.h"
@@ -12,6 +13,7 @@
 
 @interface MinecraftResourceDownloadTask ()
 @property AFURLSessionManager* manager;
+@property(nonatomic) NSString *stagingPath;
 @end
 
 @implementation MinecraftResourceDownloadTask
@@ -125,7 +127,8 @@
         // This is likely local version, check if json exists and has inheritsFrom
         NSMutableDictionary *json = parseJSONFromFile(path);
         if (json[@"NSErrorObject"]) {
-            [self finishDownloadWithErrorString:[json[@"NSErrorObject"] localizedDescription]];
+            // Offline the online list is empty, so say what to do
+            [self finishDownloadWithErrorString:[NSString stringWithFormat:@"%@ is not downloaded yet. Connect to the internet and launch it once, then it works offline.", versionStr]];
             return;
         } else if (json[@"inheritsFrom"]) {
             version = (id)[MinecraftResourceUtils findVersion:json[@"inheritsFrom"] inList:remoteVersionList];
@@ -282,6 +285,67 @@
     [task resume];
 }
 
+#pragma mark - Single mod installation
+
+// Everything is downloaded and verified in a temporary directory first,
+// so a failure does not leave a mod without its dependencies
+- (void)downloadMods:(NSArray<NSDictionary *> *)mods toPath:(NSString *)modsPath {
+    [self prepareForDownload];
+
+    NSString *stagingPath = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    self.stagingPath = stagingPath;
+    __block NSUInteger remaining = mods.count;
+    NSMutableArray *tasks = [NSMutableArray new];
+    for (NSDictionary *mod in mods) {
+        NSString *sha = mod[@"sha1"];
+        NSString *path = [stagingPath stringByAppendingPathComponent:mod[@"filename"]];
+        NSUInteger size = MAX([mod[@"size"] unsignedLongLongValue], 1);
+        NSURLSessionDownloadTask *task = [self createDownloadTask:mod[@"url"] size:size sha:sha altName:nil toPath:path success:^{
+            // Always verify, even if SHA checking is turned off in settings
+            if (![self checkSHAIgnorePref:sha forFile:path altName:nil logSuccess:YES]) {
+                [self finishDownloadWithErrorString:[NSString stringWithFormat:@"Failed to verify file %@: SHA1 mismatch", path.lastPathComponent]];
+            } else if (--remaining == 0) {
+                [self installMods:mods from:stagingPath toPath:modsPath];
+            }
+        }];
+        if (!task) {
+            // Not allowed to download, the error has been shown already
+            return;
+        }
+        [tasks addObject:task];
+    }
+
+    // The initial 1 byte stays pending until the files are moved into place
+    [tasks makeObjectsPerformSelector:@selector(resume)];
+}
+
+- (void)installMods:(NSArray<NSDictionary *> *)mods from:(NSString *)stagingPath toPath:(NSString *)modsPath {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSError *error;
+    // Worlds are saved before the mods change
+    BOOL success = [WorldBackup backUpAllWorldsInGameDir:modsPath.stringByDeletingLastPathComponent error:&error] &&
+        [fm createDirectoryAtPath:modsPath withIntermediateDirectories:YES attributes:nil error:&error];
+    for (NSDictionary *mod in mods) {
+        if (!success) break;
+        NSString *dest = [modsPath stringByAppendingPathComponent:mod[@"filename"]];
+        [fm removeItemAtPath:dest error:nil];
+        success = [fm moveItemAtPath:[stagingPath stringByAppendingPathComponent:mod[@"filename"]] toPath:dest error:&error];
+        // An update removes the old jar, only once the new one is in place
+        if (success && mod[@"replaces"] && ![mod[@"replaces"] isEqualToString:dest]) {
+            [fm removeItemAtPath:mod[@"replaces"] error:nil];
+        }
+    }
+    [fm removeItemAtPath:stagingPath error:nil];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"ModsChanged" object:nil];
+
+    if (success) {
+        self.progress.completedUnitCount++;
+        showDialog(localize(@"mod.title.installed", nil), [[mods valueForKey:@"title"] componentsJoinedByString:@"\n"]);
+    } else {
+        [self finishDownloadWithErrorString:error.localizedDescription];
+    }
+}
+
 #pragma mark - Utilities
 
 - (void)prepareForDownload {
@@ -301,6 +365,9 @@
 
 - (void)finishDownloadWithErrorString:(NSString *)error {
     [self.progress cancel];
+    if (self.stagingPath) {
+        [NSFileManager.defaultManager removeItemAtPath:self.stagingPath error:nil];
+    }
     [self.manager invalidateSessionCancelingTasks:YES resetSession:YES];
     showDialog(localize(@"Error", nil), error);
     self.handleError();
