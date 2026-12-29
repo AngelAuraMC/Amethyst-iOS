@@ -99,7 +99,18 @@ UIEdgeInsets getDefaultSafeArea() {
 #pragma mark Java runtime
 
 NSString* getSelectedJavaHome(NSString* defaultJRETag, int minVersion) {
-    NSDictionary *pref = getPrefObject(@"java.java_homes");
+    NSDictionary *saved = getPrefObject(@"java.java_homes");
+    // Settings saved by an older build do not list newer bundled Java versions
+    NSMutableDictionary *pref = saved.mutableCopy;
+    for (NSString *version in @[@"8", @"17", @"21", @"25"]) {
+        NSString *path = [NSString stringWithFormat:@"%@/java_runtimes/java-%@-openjdk", NSBundle.mainBundle.bundlePath, version];
+        if (!pref[version] && [NSFileManager.defaultManager fileExistsAtPath:path]) {
+            pref[version] = @"internal";
+        }
+    }
+    if (pref.count != saved.count) {
+        setPrefObject(@"java.java_homes", pref);
+    }
     NSDictionary<NSString *, NSString *> *selected = pref[@"0"];
     NSString *selectedVer = selected[defaultJRETag];
     if (minVersion > selectedVer.intValue) {
@@ -111,7 +122,7 @@ NSString* getSelectedJavaHome(NSString* defaultJRETag, int minVersion) {
                 break;
             }
         }
-        if (!selectedVer) {
+        if (selectedVer.intValue < minVersion) {
             NSLog(@"Error: requested Java >= %d was not installed!", minVersion);
             return nil;
         }

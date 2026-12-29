@@ -21,6 +21,10 @@ static NSArray<NSString *> *groups(NSString *pattern, NSString *text) {
     }
     NSArray<NSString *> *found;
 
+    // Wrong Java, reported by Fabric as if it were a mod
+    if ((found = groups(@"requires version (\\d+) or later of '[^'\\n]*' \\(java\\)", log))) {
+        return [NSString stringWithFormat:@"This game version needs Java %@, but an older one was used. Pick Java %@ in Settings.", found[0], found[0]];
+    }
     // Fabric and Quilt, missing or wrong dependency
     if ((found = groups(@"Mod '([^'\\n]+)' \\([^)\\n]+\\)[^\\n]*? requires ([^\\n]*?) of (?:mod )?'?([^,'\\n]+?)'?(?: \\([^)\\n]*\\))?, (?:which is missing|but only the wrong version)", log))) {
         return [NSString stringWithFormat:@"%@ needs %@ (%@), which is missing or the wrong version. Install or update %@, or turn %@ off.", found[0], found[2], found[1], found[2], found[0]];
