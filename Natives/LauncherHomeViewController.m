@@ -39,7 +39,8 @@ static void showArtwork(UIImageView *view, NSURL *url) {
     }] resume];
 }
 
-@interface LauncherHomeViewController ()
+@interface LauncherHomeViewController ()<UIGestureRecognizerDelegate>
+@property(nonatomic) NSInteger tabIndex;
 @property(nonatomic) UIImageView *heroView;
 @property(nonatomic) CAGradientLayer *shade;
 @property(nonatomic) UILabel *titleLabel, *subtitleLabel;
@@ -89,6 +90,8 @@ static void showArtwork(UIImageView *view, NSURL *url) {
 }
 
 - (void)highlight:(UIButton *)selected {
+    // NSNotFound on settings, which is not part of the swipe order
+    self.tabIndex = [self.tabButtons indexOfObject:selected];
     for (UIButton *button in [self.tabButtons arrayByAddingObject:self.settingsButton]) {
         button.tintColor = button == selected ? UIColor.whiteColor : [UIColor colorWithWhite:1 alpha:0.55];
     }
@@ -274,6 +277,12 @@ static void showArtwork(UIImageView *view, NSURL *url) {
 
     self.homeViews = @[self.titleLabel, self.subtitleLabel, self.launchButton, editButton, self.cardScroll];
     [self highlight:self.tabButtons[0]];
+    for (NSNumber *direction in @[@(UISwipeGestureRecognizerDirectionLeft), @(UISwipeGestureRecognizerDirectionRight)]) {
+        UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swiped:)];
+        swipe.direction = direction.unsignedIntegerValue;
+        swipe.delegate = self;
+        [self.view addGestureRecognizer:swipe];
+    }
     [self fetchArtwork];
 }
 
@@ -297,6 +306,8 @@ static void showArtwork(UIImageView *view, NSURL *url) {
     [super viewWillAppear:animated];
     LauncherNavigationController *nav = (id)self.navigationController;
     [nav setNavigationBarHidden:YES animated:animated];
+    // Otherwise a swipe to the right pulls out the sidebar; its button still works
+    self.splitViewController.presentsWithGesture = NO;
     [nav setToolbarHidden:!nav.isBusy animated:animated];
     [PLProfiles updateCurrent];
     [self reloadContent];
@@ -305,8 +316,51 @@ static void showArtwork(UIImageView *view, NSURL *url) {
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+    self.splitViewController.presentsWithGesture = YES;
     [self.navigationController setNavigationBarHidden:NO animated:animated];
     [self.navigationController setToolbarHidden:NO animated:animated];
+}
+
+#pragma mark - Swiping between tabs
+
+- (void)swiped:(UISwipeGestureRecognizer *)swipe {
+    BOOL forward = swipe.direction == UISwipeGestureRecognizerDirectionLeft;
+    NSInteger next = self.tabIndex + (forward ? 1 : -1);
+    if (self.tabIndex == NSNotFound || next < 0 || next >= self.tabButtons.count) return;
+    NSInteger before = self.tabIndex;
+    [self.tabButtons[next] sendActionsForControlEvents:UIControlEventTouchUpInside];
+    if (self.tabIndex == before) return;
+
+    // The new screen slides in from the side the finger is moving away from
+    NSArray<UIView *> *incoming = self.tab ? @[self.contentView] : self.homeViews;
+    CGAffineTransform start = CGAffineTransformMakeTranslation((forward ? 0.35 : -0.35) * self.view.bounds.size.width, 0);
+    for (UIView *view in incoming) {
+        view.transform = start;
+        view.alpha = 0;
+    }
+    [UIView animateWithDuration:0.25 delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
+        for (UIView *view in incoming) {
+            view.transform = CGAffineTransformIdentity;
+            view.alpha = 1;
+        }
+    } completion:nil];
+}
+
+// Leave the gesture alone where a sideways drag already means something
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
+    BOOL left = ((UISwipeGestureRecognizer *)gesture).direction == UISwipeGestureRecognizerDirectionLeft;
+    for (UIView *view = touch.view; view && view != self.view; view = view.superview) {
+        if ([view isKindOfClass:UISlider.class] || [view isKindOfClass:UISwitch.class]) return NO;
+        if (view == self.cardScroll && self.cardScroll.contentSize.width > self.cardScroll.bounds.size.width) return NO;
+        // Swiping a row to the left deletes it
+        if (left && [view isKindOfClass:UITableViewCell.class]) {
+            UITableView *table = self.tab.tableView;
+            NSIndexPath *path = [table indexPathForCell:(UITableViewCell *)view];
+            if (path && [table.delegate respondsToSelector:@selector(tableView:editingStyleForRowAtIndexPath:)] &&
+                [table.delegate tableView:table editingStyleForRowAtIndexPath:path] == UITableViewCellEditingStyleDelete) return NO;
+        }
+    }
+    return YES;
 }
 
 #pragma mark - Content
