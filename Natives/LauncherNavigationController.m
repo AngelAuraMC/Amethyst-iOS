@@ -1,3 +1,5 @@
+#import <SystemConfiguration/SystemConfiguration.h>
+#import <netinet/in.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "authenticator/BaseAuthenticator.h"
 #import "AFNetworking.h"
@@ -498,7 +500,34 @@ static BOOL isOfflineError(id error) {
         context:ProgressObserverContext];
 }
 
+// StikDebug cannot start JIT over cellular data, so explain the way around it
+static BOOL onCellular(void) {
+    struct sockaddr_in address = {.sin_len = sizeof(address), .sin_family = AF_INET};
+    SCNetworkReachabilityRef reachability = SCNetworkReachabilityCreateWithAddress(NULL, (const struct sockaddr *)&address);
+    SCNetworkReachabilityFlags flags = 0;
+    BOOL known = SCNetworkReachabilityGetFlags(reachability, &flags);
+    CFRelease(reachability);
+    return known && (flags & kSCNetworkReachabilityFlagsReachable) && (flags & kSCNetworkReachabilityFlagsIsWWAN);
+}
+
 - (void)invokeAfterJITEnabled:(void(^)(void))handler {
+    static BOOL cellularExplained;
+    if (!cellularExplained && !isJITEnabled(false) && !getEntitlementValue(@"jb.pmap_cs.custom_trust") &&
+        !getPrefBool(@"debug.debug_skip_wait_jit") && onCellular()) {
+        UIAlertController *tip = [UIAlertController alertControllerWithTitle:@"You're on cellular data"
+            message:@"JIT can't start over cellular. Do this:\n\n1. Keep LocalDevVPN connected.\n2. Turn Airplane Mode on.\n3. Tap Continue.\n4. When the game starts, turn Airplane Mode off."
+            preferredStyle:UIAlertControllerStyleAlert];
+        void (^proceed)(UIAlertAction *) = ^(UIAlertAction *action) {
+            cellularExplained = YES;
+            [self invokeAfterJITEnabled:handler];
+            cellularExplained = NO;
+        };
+        [tip addAction:[UIAlertAction actionWithTitle:@"Continue" style:UIAlertActionStyleDefault handler:proceed]];
+        [tip addAction:[UIAlertAction actionWithTitle:@"Try anyway" style:UIAlertActionStyleCancel handler:proceed]];
+        [self presentViewController:tip animated:YES completion:nil];
+        return;
+    }
+
     localVersionList = remoteVersionList = nil;
     BOOL hasTrollStoreJIT = getEntitlementValue(@"jb.pmap_cs.custom_trust");
     BOOL isLiveContainer = getenv("LC_HOME_PATH") != NULL;
