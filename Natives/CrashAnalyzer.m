@@ -14,6 +14,33 @@ static NSArray<NSString *> *groups(NSString *pattern, NSString *text) {
 
 @implementation CrashAnalyzer
 
++ (NSString *)culpritForLog:(NSString *)log {
+    if (log.length > 300000) {
+        log = [log substringFromIndex:log.length - 300000];
+    }
+    NSArray<NSString *> *found;
+    if (groups(@"requires version \\d+ or later of '[^'\\n]*' \\(java\\)", log)) return nil;
+    if ((found = groups(@"Mod '([^'\\n]+)' \\([^)\\n]+\\)[^\\n]*? requires [^\\n]*?, (?:which is missing|but only the wrong version)", log))) {
+        return found[0];
+    }
+    if ([log containsString:@"java.lang.OutOfMemoryError"]) return nil;
+    if (groups(@"(sodium)[^\\n]*(?:not supported|unsupported)[^\\n]*(?:Pojav|launcher)", log) ||
+        groups(@"(?:Pojav|Amethyst)[^\\n]*(?:not supported|unsupported)[^\\n]*(sodium)", log)) {
+        return @"sodium";
+    }
+    if ((found = groups(@"Mixin (?:apply|transformation) (?:for mod ([A-Za-z0-9_-]+) )?failed", log)) && found[0].length) {
+        return found[0];
+    }
+    if ((found = groups(@"mixins?[^\\n]*?\\.json[^\\n]*? from mod ([A-Za-z0-9_-]+)", log)) && ![found[0] isEqualToString:@"unknown"] &&
+        [log containsString:@"Mixin"] && [log containsString:@"Exception"]) {
+        return found[0];
+    }
+    if ((found = groups(@"Could not execute entrypoint stage '[^']*' due to errors, provided by '([^']+)'", log))) {
+        return found[0];
+    }
+    return nil;
+}
+
 + (NSString *)explanationForLog:(NSString *)log {
     // Only the end matters, and logs can be large
     if (log.length > 300000) {

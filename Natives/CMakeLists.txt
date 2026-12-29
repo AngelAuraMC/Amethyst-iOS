@@ -150,6 +150,9 @@ add_executable(AngelAuraAmethyst
   ObsidiaTheme.m
   ControlsViewController.m
   CrashAnalyzer.m
+  ModFile.m
+  WorldBackup.m
+  WorldBackupViewController.m
   installer/ModManagerViewController.m
   LauncherMenuViewController.m
   LauncherNavigationController.m

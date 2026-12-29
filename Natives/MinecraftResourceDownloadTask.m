@@ -1,5 +1,6 @@
 #include <CommonCrypto/CommonDigest.h>
 
+#import "WorldBackup.h"
 #import "authenticator/BaseAuthenticator.h"
 #import "installer/modpack/ModpackAPI.h"
 #import "AFNetworking.h"
@@ -321,7 +322,9 @@
 - (void)installMods:(NSArray<NSDictionary *> *)mods from:(NSString *)stagingPath toPath:(NSString *)modsPath {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSError *error;
-    BOOL success = [fm createDirectoryAtPath:modsPath withIntermediateDirectories:YES attributes:nil error:&error];
+    // Worlds are saved before the mods change
+    BOOL success = [WorldBackup backUpAllWorldsInGameDir:modsPath.stringByDeletingLastPathComponent error:&error] &&
+        [fm createDirectoryAtPath:modsPath withIntermediateDirectories:YES attributes:nil error:&error];
     for (NSDictionary *mod in mods) {
         if (!success) break;
         NSString *dest = [modsPath stringByAppendingPathComponent:mod[@"filename"]];

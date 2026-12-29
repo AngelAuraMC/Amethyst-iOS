@@ -60,6 +60,8 @@ jobs:
         run: |
           clang -fobjc-arc -framework Foundation -INatives Natives/CrashAnalyzer.m tests/crash_test.m -o "$RUNNER_TEMP/crash_test"
           "$RUNNER_TEMP/crash_test"
+          clang -fobjc-arc -framework Foundation -INatives Natives/CrashAnalyzer.m Natives/ModFile.m Natives/WorldBackup.m tests/features_test.m -o "$RUNNER_TEMP/features_test"
+          "$RUNNER_TEMP/features_test"
 
       - name: Build
         env:

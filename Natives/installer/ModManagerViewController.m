@@ -5,11 +5,34 @@
 #import "../LauncherProfilesViewController.h"
 #import "../PLProfiles.h"
 #import "../ios_uikit_bridge.h"
+#import "../ModFile.h"
+#import "../WorldBackup.h"
+#import "../WorldBackupViewController.h"
+#import "UnzipKit.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "../utils.h"
 
 static NSString *const kDisabledSuffix = @".disabled";
 
-@interface ModManagerViewController()
+static NSDictionary<NSString *, NSString *> *jarMetadata(NSString *path) {
+    UZKArchive *archive = [[UZKArchive alloc] initWithPath:path error:nil];
+    NSMutableDictionary *result = [NSMutableDictionary new];
+    for (NSString *name in @[@"fabric.mod.json", @"quilt.mod.json", @"META-INF/mods.toml", @"META-INF/neoforge.mods.toml"]) {
+        NSData *data = [archive extractDataFromFile:name error:nil];
+        NSString *text = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+        if (text) result[name] = text;
+    }
+    return result;
+}
+
+// Must match the game directory used by JavaLauncher
+static NSString *currentGameDir(void) {
+    return [NSString stringWithFormat:@"%s/instances/%@/%@",
+        getenv("AME_HOME"), getPrefObject(@"general.game_directory"),
+        [PLProfiles resolveKeyForCurrentProfile:@"gameDir"]].stringByStandardizingPath;
+}
+
+@interface ModManagerViewController()<UIDocumentPickerDelegate>
 @property(nonatomic) NSDictionary *target;
 @property(nonatomic) NSString *modsPath;
 @property(nonatomic) NSArray<NSString *> *files;
@@ -29,11 +52,7 @@ static NSString *const kDisabledSuffix = @".disabled";
     NSString *jsonPath = [NSString stringWithFormat:@"%1$s/versions/%2$@/%2$@.json", getenv("GAME_DIR"), versionId];
     NSDictionary *json = parseJSONFromFile(jsonPath);
     self.target = [ModResolver targetForVersionId:versionId versionJSON:json[@"NSErrorObject"] ? nil : json];
-    // Must match the game directory used by JavaLauncher
-    NSString *gameDir = [NSString stringWithFormat:@"%s/instances/%@/%@",
-        getenv("AME_HOME"), getPrefObject(@"general.game_directory"),
-        [PLProfiles resolveKeyForCurrentProfile:@"gameDir"]].stringByStandardizingPath;
-    self.modsPath = [gameDir stringByAppendingPathComponent:@"mods"];
+    self.modsPath = [currentGameDir() stringByAppendingPathComponent:@"mods"];
 }
 
 - (void)viewDidLoad {
@@ -151,6 +170,68 @@ static NSString *const kDisabledSuffix = @".disabled";
     [LauncherProfilesViewController browseModsFrom:self];
 }
 
+- (void)actionAddFile {
+    UTType *jar = [UTType typeWithFilenameExtension:@"jar"] ?: UTTypeData;
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[jar] asCopy:YES];
+    picker.allowsMultipleSelection = YES;
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSDictionary *target = self.target;
+    NSString *modsPath = self.modsPath;
+    self.busy = YES;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSMutableArray *lines = [NSMutableArray new];
+        NSError *error = nil;
+        // Worlds are saved before the mods change
+        BOOL ready = [WorldBackup backUpAllWorldsInGameDir:modsPath.stringByDeletingLastPathComponent error:&error] &&
+            [fm createDirectoryAtPath:modsPath withIntermediateDirectories:YES attributes:nil error:&error];
+        for (NSURL *url in ready ? urls : @[]) {
+            NSString *name = url.lastPathComponent;
+            if (![name.pathExtension.lowercaseString isEqualToString:@"jar"]) {
+                [lines addObject:[name stringByAppendingString:@" was skipped, it is not a .jar mod"]];
+                continue;
+            }
+            NSString *dest = [modsPath stringByAppendingPathComponent:name];
+            [fm removeItemAtPath:dest error:nil];
+            [fm removeItemAtPath:[dest stringByAppendingString:kDisabledSuffix] error:nil];
+            if (![fm copyItemAtPath:url.path toPath:dest error:&error]) {
+                [lines addObject:[NSString stringWithFormat:@"%@: %@", name, error.localizedDescription]];
+                continue;
+            }
+            NSString *warning = [ModFile warningFromMetadata:jarMetadata(dest) loader:target[@"loader"] version:target[@"mcVersion"]];
+            [lines addObject:warning ? [NSString stringWithFormat:@"%@ was added, but it %@. If the game stops, turn it off.", name, warning] :
+                [name stringByAppendingString:@" was added"]];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.busy = NO;
+            [self reloadFiles];
+            showDialog(ready ? @"Add mods" : localize(@"Error", nil), ready ? [lines componentsJoinedByString:@"\n"] : error.localizedDescription);
+        });
+    });
+}
+
+- (void)actionBackups {
+    WorldBackupViewController *backups = [[WorldBackupViewController alloc] initWithGameDir:currentGameDir()];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:backups];
+    nav.modalPresentationStyle = UIModalPresentationFormSheet;
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
++ (NSString *)enabledModNamed:(NSString *)culprit {
+    if (!culprit.length) return nil;
+    NSString *modsPath = [currentGameDir() stringByAppendingPathComponent:@"mods"];
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:modsPath error:nil]) {
+        if (![name.lowercaseString hasSuffix:@".jar"]) continue;
+        NSString *path = [modsPath stringByAppendingPathComponent:name];
+        if ([[ModFile namesFromMetadata:jarMetadata(path)] containsObject:culprit.lowercaseString]) return path;
+    }
+    return nil;
+}
+
 - (void)switchChanged:(UISwitch *)sender {
     NSString *name = self.files[sender.tag];
     NSString *newName = sender.on && [name.lowercaseString hasSuffix:kDisabledSuffix] ?
@@ -172,8 +253,9 @@ static NSString *const kDisabledSuffix = @".disabled";
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (!self.target) return 0;
-    return section == 0 ? 3 : self.files.count;
+    // Without mod support only the world backups are offered
+    if (!self.target) return section == 0 ? 1 : 0;
+    return section == 0 ? 5 : self.files.count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -189,8 +271,9 @@ static NSString *const kDisabledSuffix = @".disabled";
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     if (indexPath.section == 0) {
-        cell.textLabel.text = @[@"Get more mods", @"Update all mods", @"Speed boost (more FPS)"][indexPath.row];
-        cell.imageView.image = [UIImage systemImageNamed:@[@"plus.circle", @"arrow.triangle.2.circlepath", @"bolt"][indexPath.row]];
+        NSInteger action = self.target ? indexPath.row : 4;
+        cell.textLabel.text = @[@"Get more mods", @"Update all mods", @"Speed boost (more FPS)", @"Add mod from file", @"World backups"][action];
+        cell.imageView.image = [UIImage systemImageNamed:@[@"plus.circle", @"arrow.triangle.2.circlepath", @"bolt", @"folder.badge.plus", @"clock.arrow.circlepath"][action]];
         return cell;
     }
     NSString *name = self.files[indexPath.row];
@@ -211,9 +294,12 @@ static NSString *const kDisabledSuffix = @".disabled";
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section != 0) return;
-    if (indexPath.row == 0) [self actionBrowse];
-    else if (indexPath.row == 1) [self actionUpdateAll];
-    else [self actionSpeedBoost];
+    NSInteger action = self.target ? indexPath.row : 4;
+    if (action == 0) [self actionBrowse];
+    else if (action == 1) [self actionUpdateAll];
+    else if (action == 2) [self actionSpeedBoost];
+    else if (action == 3) [self actionAddFile];
+    else [self actionBackups];
 }
 
 @end
