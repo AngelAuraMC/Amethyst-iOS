@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "launcher": {
+    "name": "Delta Launcher",
+    "version": "0.0.1-alpha",
+    "upstream": "AngelAuraMC/Amethyst-iOS"
+  },
+  "modpack": {
+    "provider": "modrinth",
+    "projectSlug": "cobblemondelta",
+    "versionPolicy": "latest-compatible",
+    "minecraftVersion": "1.21.1",
+    "loader": "fabric",
+    "javaMajorVersion": 21,
+    "defaultServer": "play.cobblemondelta.com"
+  },
+  "ios": {
+    "targetDevice": "iPhone 15",
+    "targetOS": "iOS 27.2.1",
+    "distribution": "SideStore",
+    "jitRequired": true,
+    "jitVerified": false
+  },
+  "performance": {
+    "initialMaximumHeapMB": 2048,
+    "targetFPS": 30,
+    "renderDistance": 4,
+    "shaders": false
+  },
+  "implementationStatus": {
+    "profileLoadedByApp": false,
+    "modpackInstallerImplemented": false,
+    "modCompatibilityVerified": false,
+    "nativeRuntimeVerified": false
+  }
+}
