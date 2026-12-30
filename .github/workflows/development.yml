@@ -19,7 +19,7 @@ jobs:
           - platform: 2
             platform_name: ios
     
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: Remove work folders
         run: |
