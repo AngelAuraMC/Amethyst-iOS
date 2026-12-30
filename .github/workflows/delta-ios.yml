@@ -36,9 +36,8 @@ jobs:
           git submodule status
 
       - name: Build and package unsigned IPA
-        env:
-          BOOTJDK: ${{ env.JAVA_HOME }}/bin
         run: |
+          export BOOTJDK="$JAVA_HOME/bin"
           gmake -j2 package PLATFORM=2 SLIMMED=1
 
       - name: Inspect artifacts
