@@ -1,0 +1,56 @@
+name: Delta Launcher iOS experimental build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unsigned-ipa:
+    name: Build unsigned SideStore test IPA
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Check out project and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Configure Java 8 compiler
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Install build dependencies
+        run: |
+          brew install cmake make ldid
+
+      - name: Inspect build environment
+        run: |
+          xcodebuild -version
+          java -version
+          command -v gmake
+          command -v ldid
+          git submodule status
+
+      - name: Build and package unsigned IPA
+        env:
+          BOOTJDK: ${{ env.JAVA_HOME }}/bin
+        run: |
+          gmake -j2 package PLATFORM=2 SLIMMED=1
+
+      - name: Inspect artifacts
+        if: always()
+        run: |
+          find artifacts -maxdepth 2 -type f -name '*.ipa' -print 2>/dev/null || true
+
+      - name: Upload unsigned IPA if created
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: delta-launcher-ios-experimental-ipa
+          path: artifacts/*.ipa
+          if-no-files-found: warn
+          retention-days: 7
