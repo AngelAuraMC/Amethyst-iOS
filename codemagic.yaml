@@ -4,9 +4,19 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 60
     scripts:
+      - name: Initialize git submodules
+        script: |
+          git submodule update --init --recursive
+      - name: Install build dependencies
+        script: |
+          brew update
+          brew install ldid cmake fakeroot dpkg
       - name: Build Amethyst IPA and TIPA
         script: |
-          make
+          make package TROLLSTORE_JIT_ENT=1
+          make package TROLLSTORE_JIT_ENT=0
     artifacts:
+      - output/*.ipa
+      - output/*.tipa
       - build/*.ipa
       - build/*.tipa
