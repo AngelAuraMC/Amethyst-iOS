@@ -13,10 +13,9 @@ workflows:
           brew install ldid cmake fakeroot dpkg
       - name: Build Amethyst IPA and TIPA
         script: |
-          make package TROLLSTORE_JIT_ENT=1
-          make package TROLLSTORE_JIT_ENT=0
+          make -j$(sysctl -n hw.ncpu) package PLATFORM=2 TROLLSTORE_JIT_ENT=1
+          make -j$(sysctl -n hw.ncpu) package PLATFORM=2 TROLLSTORE_JIT_ENT=0
+          ls -la artifacts/
     artifacts:
-      - output/*.ipa
-      - output/*.tipa
-      - build/*.ipa
-      - build/*.tipa
+      - artifacts/*.ipa
+      - artifacts/*.tipa
